@@ -1,0 +1,136 @@
+# Everafter
+
+Everafter is a Flutter and Dart wedding planner for Windows, macOS, Linux, web, iOS, and Android. Compare wedding options, track vendor quotes, and organize your guest list, notes, events, and to-dos in a single local workspace.
+
+![The wedding budget screen with three venue options and a breakdown of the selected estimate](docs/images/budget-desktop.png)
+
+## Start planning
+
+1. Open **Budget**. Select a venue card to see its projected total, cost per guest, and itemized estimate. The three starter options have labeled example prices.
+2. Use **Add option** for a new scenario or duplicate an existing option through its menu. Edit the guest count to recalculate all per-guest items. Fixed costs stay the same.
+3. Use **Add item** for a venue fee, catering quote, tax amount, service fee, or another expense. The total includes only the items you enter. Click the underlined budget amount to set a target.
+4. Open **Calendar** for month, week, and day views. Create timed or all-day events, including events spanning several days. Search, jump to a date, or click a time slot in a day or week. On a desktop month grid, drag a one-off event or dated to-do to reschedule it. Undo is available after a move.
+5. In **To-dos**, set a due date to show a task on the calendar. Its details and completion state are shared between both views. An undated task stays in the task list.
+6. Use **Notes** for vendor conversations and ideas. Search titles and note text. In notes and other writing fields, a wavy underline marks a possible misspelling. Right-click the word, or touch and hold it on a phone, to see suggested spellings. Choosing one replaces that occurrence. You can keep typing and leave any word as written. Spelling checks run locally in English.
+7. Open **Planner settings** to name the wedding and add its date to the calendar. **Start a blank plan** removes the examples after confirmation.
+8. Open **Guests** to build the bride’s and groom’s lists. A **+2** beside Maya’s name means she is bringing two companions, so three people count toward her side’s total. Guests coming alone have no count beside their name. Venue estimates keep their own guest counts so you can still compare different wedding sizes.
+
+Tap the star beside a name to include that guest and their companions in **Likely to come**. Starring Maya with **+2** adds three to the likely total. Select **Full total** to see everyone or **Likely to come** to see starred guests. A checkmark marks the selected view. The small number beside each list title counts everyone on that side in the current view, including companions. Searching narrows the names shown and leaves those headcounts unchanged.
+
+To change the order, drag the dotted grip on the left of a guest up or down within that side’s list. You can start moving immediately with a mouse or your finger. Click or tap the name to edit the guest, or swipe over the name to scroll on a touchscreen. You can also focus a guest with the keyboard and use **Alt + Up** or **Alt + Down**. Existing lists keep their alphabetical order until you rearrange them. Once a side has a custom order, new guests on that side appear at the end.
+
+### Guest list CSV files
+
+Use **Export CSV** to save both lists in their displayed order. Importing into an empty guest list or replacing the list restores the order of the rows within each side. Merging into a populated list keeps existing custom positions. To import a spreadsheet, save it as UTF-8 CSV. Use one row per named guest and enter `bride` or `groom` for the side. The `additional_guests` column is optional and defaults to zero.
+
+```csv
+name,side,additional_guests,likely_to_come
+Maya,bride,2,yes
+Sam,groom,0,no
+```
+
+Choose **Import CSV** to review the changes before saving. A merge matches on the guest’s name and side, ignoring capitalization and extra spaces. Changing Maya’s companion count in the CSV updates her existing entry. A Maya on the other side stays separate. When a match is ambiguous, choose which guest to update or add a new guest. Merging keeps guests that are missing from the file.
+
+The `likely_to_come` column exports `yes` for starred guests and `no` for everyone else. Importing `yes` adds the guest and their companions to the likely count. Importing `no` clears the star. The importer also accepts `true`/`false` and `1`/`0`. A blank cell or an older CSV without the column preserves a matched guest’s star when merging. For new guests and replacement lists, a blank or missing value defaults to unstarred. The preview shows the resulting likely count.
+
+Older exports with an `id` column still match by name and side. Use the guest editor to rename a guest or move them between sides. The guest list starts empty. Full-plan backups include guests and their stars. Exported files contain guest names in plain text.
+
+![A sample guest list showing nine people on the bride’s side, seven on the groom’s side, and sixteen in total](docs/images/guest-list.png)
+
+### Comparing quotes for a line item
+
+In **Budget → Cost breakdown**, choose **Compare quotes** on a line item such as catering or photography. Your current price becomes **Original quote**. Use **Add quote** to name an alternative and enter either a fixed price or a price per guest. Choose the quote you want and select **Save options**. Adding another quote leaves the current selection in place.
+
+The line item then shows the selected quote’s name. Click that name to switch quotes directly in the row or choose **Manage quotes** to edit the alternatives. Only the selected quote contributes to the line amount and venue total. Per-guest quotes use the venue’s guest count. Quotes and selections are saved with the plan and included in backups.
+
+![A sample line item with a fixed venue quote and a per-guest alternative](docs/images/line-item-quotes.png)
+
+### Venue photos
+
+In **Budget**, click or tap the circular photo icon in the upper-right corner of a venue thumbnail and choose a JPEG or PNG from your device. Use the same icon to replace the photo later. The **Selected** badge in the upper-left corner marks the venue you’re comparing. Adding a photo leaves that selection unchanged. The app accepts files up to 20 MiB and saves a compact copy without the original image metadata. To bring back the illustration, open the venue’s **⋯** menu and choose **Remove photo**.
+
+Photos stay with your local plan, including when you copy and restore a backup. Fresh installations still start with the illustrated sample venues.
+
+### Currencies and favorites
+
+Choose **Currency** at the top of **Budget** and search by name or code. Select a currency to see converted totals, individual costs, and your remaining budget. Use the star beside a currency to pin it to **Favorites**. Your selection, favorites, and custom rates are saved with your plan and included in its backups.
+
+Switching currencies preserves the prices you already entered. The picker shows the date of the [offline reference rates](docs/currency-rates.md). Use the edit icon beside a currency to enter your vendor's exchange rate. New or edited amounts are entered in the selected currency and saved to two decimal places in your plan's original currency.
+
+Events can repeat daily, weekly, or monthly, with an optional last date. Series edits and deletion apply to the whole series. A monthly event on the 31st skips months without a 31st.
+
+Phone-sized layouts use bottom navigation, compact comparison cards, and a calendar agenda beneath the month grid. Wider layouts use a sidebar and side-by-side venue cards.
+
+## Get running
+
+The project was developed with **Flutter 3.50.3 and Dart 3.14.3**. See the [Flutter installation instructions](https://docs.flutter.dev/install) for a new development machine. If Flutter reports that it cannot create plugin symlinks on a Windows development machine, enable Windows Developer Mode before building from source.
+
+On this Windows development machine the 1.9.2 executable is in `build/windows-1.9.2/x64/runner/Release`. To give someone the app or an update, send `build/distributions/Everafter-Windows-x64.zip`. Have them close Everafter, extract the entire new ZIP to a folder, and launch its `everafter.exe`. Keep the DLLs and data folder alongside it. Under the same Windows account, every release reads the saved plan from `%APPDATA%\Everafter\plan.json`. The portable ZIP does not include anyone’s personal plan.
+
+A project-local SDK is available under `.tooling/flutter` in this workspace. To run from source in PowerShell with that SDK:
+
+```powershell
+$env:PUB_CACHE = "$PWD\.tooling\pub-cache"
+.\.tooling\flutter\bin\flutter.bat pub get
+.\.tooling\flutter\bin\flutter.bat run -d windows
+```
+
+With Flutter installed on your PATH, use:
+
+```sh
+flutter pub get
+flutter devices
+flutter run -d chrome
+```
+
+For a local web preview after compilation, run the following from the project root and open [the preview](http://127.0.0.1:8765/). Stop the server with Ctrl+C. The port can be changed by passing a different number to the script.
+
+```sh
+flutter build web --release --no-web-resources-cdn
+dart tool/serve.dart 8765
+```
+
+## Build targets
+
+| Target | Build command | Output or requirement |
+| --- | --- | --- |
+| Web | `flutter build web --release --no-web-resources-cdn` | Serve the contents of `build/web` from a static web host. |
+| Windows x64 | `flutter build windows --release` | Build on Windows with Visual Studio C++ tooling. Distribute the entire Release directory. |
+| macOS | `flutter build macos --release` | Build on macOS with Xcode. Signing and notarization are needed for standard distribution. |
+| Linux | `flutter build linux --release` | Build on Linux with GTK 3 development headers, clang, CMake, Ninja, and pkg-config. |
+| Android | `flutter build apk --debug` | Build with the Android SDK and a compatible JDK. The APK is under `build/app/outputs/flutter-apk`. Configure your own release signing for distribution. |
+| iOS | `flutter build ios --release --no-codesign` | Compile on macOS with Xcode. For device or App Store distribution, configure your team and signing, then archive in Xcode. |
+
+The project includes native runners for all six platforms. The Windows and web release builds were produced on this machine. The [CI workflow](.github/workflows/check.yml) defines native build checks for all platforms. It does not publish releases.
+
+## Data and privacy
+
+No account is required. Plans are saved locally on each device. The desktop and mobile apps write a JSON snapshot to app storage. Web storage belongs to the browser profile and site origin. Clearing site data or uninstalling an app can remove the plan.
+
+### Share a plan or move it to another device
+
+1. Choose **Planner settings → Export plan file**. Save the dated JSON file somewhere you can find it. It includes venue photos and prices, quote choices, currencies, guest order, stars and companions, notes, calendar events, linked to-dos, and wedding settings.
+2. Send the file privately to your partner. It contains personal information and is unencrypted. Nothing is sent by the app.
+3. Your partner can choose **Planner settings → Import plan file**, select the file, review the wedding name and counts, and choose **Replace plan**. If they already have entries they want to keep, they should export their own copy first. Importing replaces the whole plan. Each person can edit their own copy afterward. To hand over the latest changes, send another export.
+
+Ordinary updates keep using the existing save location. On the web, reopen the same site address (including the port) in the same browser profile. Before clearing site data, uninstalling a mobile app, or moving devices, export a backup. **Copy backup** and **Restore backup** remain available for older text backups. There is no automatic cross-device sync, calendar sync with Google, or notification service.
+
+## Verification
+
+```sh
+flutter analyze --no-pub
+flutter test --no-pub
+```
+
+After building the web release, run `node tool/check_web_guests.mjs` to verify guest entry, headcounts, CSV downloads and imports. Run `node tool/check_web_guest_reorder.mjs` to check mouse and touch dragging, exported order, and the order after reopening the planner. Run `node tool/check_web_spelling.mjs` for right-click corrections. These checks use temporary Chrome profiles and sample plans. Set `CHROME_EXECUTABLE` if Chrome is installed in a custom location.
+
+Run `node tool/check_web_plan_files.mjs` to check whole-plan file sharing. Add `--upgrade-from=<previous-web-release-directory>` to check the same saved plan before and after updating the site.
+
+The tests cover fixed and per-guest totals, estimate editing, duplication and deletion, backup round trips and invalid imports, storage errors, calendar navigation and overlap, recurring events, task completion, note editing and search, spelling suggestions, and phone and desktop navigation. Currency tests cover searching and starring currencies, screen reader selection, exchange rates, reopening a plan, and preserving original amounts when editing a converted estimate.
+
+## Assets and source
+
+- The English frequency dictionary comes from [SymSpell](https://github.com/wolfgarbe/SymSpell). Its license is bundled in `assets/spelling/LICENSE.txt`.
+- Fraunces and DM Sans are bundled with their SIL Open Font Licenses in `assets/fonts`.
+- Flutter draws the venue illustrations and flower mark. The launcher icon generator is in `tools/generate_icons.py`.
+- Application code is in `lib/`. The shared models and persistence queue are in `lib/planner.dart`. The platform storage implementations are in `lib/storage/`.

@@ -1,0 +1,31 @@
+name: everafter
+description: A local-first wedding budget, guest list, calendar, and notebook.
+publish_to: none
+version: 1.9.2+19
+environment:
+  sdk: ^3.14.3
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  intl: ^0.20.3
+  file_selector: ^1.1.0
+  image: ^4.13.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/spelling/english.txt
+    - assets/spelling/LICENSE.txt
+    - assets/fonts/Fraunces-OFL.txt
+    - assets/fonts/DMSans-OFL.txt
+  fonts:
+    - family: Fraunces
+      fonts:
+        - asset: assets/fonts/Fraunces.ttf
+    - family: DM Sans
+      fonts:
+        - asset: assets/fonts/DMSans.ttf
