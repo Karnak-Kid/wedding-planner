@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart' as ios;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -8,6 +9,7 @@ import 'features/budget_page.dart';
 import 'features/calendar_page.dart';
 import 'features/guests_page.dart';
 import 'features/organizer_pages.dart';
+import 'mobile.dart';
 import 'planner.dart';
 import 'settings.dart';
 import 'storage.dart';
@@ -110,6 +112,17 @@ class EverafterApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     title: 'Everafter · Wedding planner',
     theme: plannerTheme(),
+    builder: (context, child) {
+      if (!usePhoneLayout(context)) return child!;
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
+        child: child!,
+      );
+    },
     home: PlannerShell(store: store),
   );
 }
@@ -132,6 +145,30 @@ enum PlannerTab {
   const PlannerTab(this.label, this.icon, this.activeIcon);
   final String label;
   final IconData icon, activeIcon;
+
+  BottomNavigationBarItem get appleItem {
+    final (normal, selected) = switch (this) {
+      budget => (
+        ios.CupertinoIcons.creditcard,
+        ios.CupertinoIcons.creditcard_fill,
+      ),
+      calendar => (
+        ios.CupertinoIcons.calendar,
+        ios.CupertinoIcons.calendar_today,
+      ),
+      tasks => (
+        ios.CupertinoIcons.checkmark_circle,
+        ios.CupertinoIcons.checkmark_circle_fill,
+      ),
+      notes => (ios.CupertinoIcons.doc_text, ios.CupertinoIcons.doc_text_fill),
+      guests => (ios.CupertinoIcons.person_2, ios.CupertinoIcons.person_2_fill),
+    };
+    return BottomNavigationBarItem(
+      icon: Icon(normal),
+      activeIcon: Icon(selected),
+      label: label,
+    );
+  }
 }
 
 class PlannerShell extends StatefulWidget {
@@ -143,9 +180,117 @@ class PlannerShell extends StatefulWidget {
 
 class _PlannerShellState extends State<PlannerShell> {
   var _tab = PlannerTab.budget;
+  final _visited = {PlannerTab.budget};
+  final _scroll = {
+    for (final tab in PlannerTab.values) tab: ScrollController(),
+  };
+
+  @override
+  void dispose() {
+    for (final controller in _scroll.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
   void _settings() => showPlannerSettings(context, widget.store);
   void _go(PlannerTab value) {
-    if (_tab != value) setState(() => _tab = value);
+    final phone = usePhoneLayout(context);
+    if (phone) FocusScope.of(context).unfocus();
+    if (_tab == value) {
+      final scroll = _scroll[value]!;
+      if (phone && scroll.hasClients) {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          scroll.jumpTo(0);
+        } else {
+          scroll.animateTo(
+            0,
+            duration: const Duration(milliseconds: 270),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      }
+      return;
+    }
+    setState(() {
+      _visited.add(value);
+      _tab = value;
+    });
+  }
+
+  Widget _page(PlannerTab tab) {
+    if (!_visited.contains(tab)) return const SizedBox.shrink();
+    final store = widget.store;
+    return TickerMode(
+      enabled: tab == _tab,
+      child: ExcludeFocus(
+        excluding: tab != _tab,
+        child: PrimaryScrollController(
+          controller: _scroll[tab]!,
+          child: switch (tab) {
+            PlannerTab.budget => BudgetPage(store: store),
+            PlannerTab.calendar => CalendarPage(store: store),
+            PlannerTab.tasks => TasksPage(store: store),
+            PlannerTab.notes => NotesPage(store: store),
+            PlannerTab.guests => GuestsPage(store: store),
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _navigation(bool phone, bool short) {
+    void select(int i) => _go(PlannerTab.values[i]);
+    if (phone && isAppleMobile(context)) {
+      return SafeArea(
+        top: false,
+        bottom: false,
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.2,
+          child: ios.CupertinoTabBar(
+            backgroundColor: InkColors.surface,
+            activeColor: InkColors.plum,
+            inactiveColor: InkColors.muted,
+            height: short ? 48 : 54,
+            iconSize: short ? 22 : 25,
+            border: const Border(
+              top: BorderSide(color: InkColors.line, width: 0.5),
+            ),
+            currentIndex: _tab.index,
+            onTap: select,
+            items: [for (final tab in PlannerTab.values) tab.appleItem],
+          ),
+        ),
+      );
+    }
+    return NavigationBar(
+      backgroundColor: InkColors.surface,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: InkColors.pale,
+      height: phone && short ? 60 : 68,
+      selectedIndex: _tab.index,
+      onDestinationSelected: select,
+      labelTextStyle: phone
+          ? WidgetStateProperty.resolveWith((states) {
+              final active = states.contains(WidgetState.selected);
+              return TextStyle(
+                color: active ? InkColors.plum : InkColors.muted,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                fontSize: MediaQuery.sizeOf(context).width < 360 ? 11 : 12,
+                height: 1.1,
+                letterSpacing: 0,
+              );
+            })
+          : null,
+      destinations: [
+        for (final item in PlannerTab.values)
+          NavigationDestination(
+            icon: Icon(item.icon),
+            selectedIcon: Icon(item.activeIcon, color: InkColors.plum),
+            label: item.label,
+          ),
+      ],
+    );
   }
 
   @override
@@ -155,191 +300,290 @@ class _PlannerShellState extends State<PlannerShell> {
       builder: (context, box) {
         // A landscape phone can be wide but too short for the sidebar.
         final insets = MediaQuery.paddingOf(context);
+        final phone = usePhoneLayout(context);
+        final short = box.maxHeight - insets.vertical < 480;
         final desktop =
-            box.maxWidth - insets.horizontal >= 820 &&
-            box.maxHeight - insets.vertical >= 480;
-        return Scaffold(
-          bottomNavigationBar: desktop
-              ? null
-              : NavigationBar(
-                  backgroundColor: InkColors.surface,
-                  surfaceTintColor: Colors.transparent,
-                  indicatorColor: InkColors.pale,
-                  height: 68,
-                  selectedIndex: _tab.index,
-                  onDestinationSelected: (i) => _go(PlannerTab.values[i]),
-                  destinations: [
-                    for (final item in PlannerTab.values)
-                      NavigationDestination(
-                        icon: Icon(item.icon),
-                        selectedIcon: Icon(
-                          item.activeIcon,
-                          color: InkColors.plum,
-                        ),
-                        label: item.label,
-                      ),
-                  ],
-                ),
-          body: SafeArea(
-            child: Row(
-              children: [
-                if (desktop)
-                  _Sidebar(
-                    store: store,
-                    tab: _tab,
-                    onTab: _go,
-                    onSettings: _settings,
-                  ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Container(
-                        height: 58,
-                        padding: EdgeInsets.symmetric(
-                          horizontal: desktop ? 36 : 18,
-                        ),
-                        decoration: const BoxDecoration(
-                          color: InkColors.surface,
-                          border: Border(
-                            bottom: BorderSide(color: InkColors.line),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            if (desktop) ...[
-                              const Icon(
-                                Icons.grid_view_outlined,
-                                size: 15,
-                                color: InkColors.muted,
+            !phone && box.maxWidth - insets.horizontal >= 820 && !short;
+        final keyboard = phone && MediaQuery.viewInsetsOf(context).bottom > 0;
+        final backToBudget =
+            phone && !isAppleMobile(context) && _tab != PlannerTab.budget;
+        return PopScope(
+          canPop: !backToBudget,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped && backToBudget) _go(PlannerTab.budget);
+          },
+          child: Scaffold(
+            bottomNavigationBar: desktop || keyboard
+                ? null
+                : _navigation(phone, short),
+            body: SafeArea(
+              bottom: desktop,
+              child: Row(
+                children: [
+                  if (desktop)
+                    _Sidebar(
+                      store: store,
+                      tab: _tab,
+                      onTab: _go,
+                      onSettings: _settings,
+                    ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        if (phone)
+                          _PhoneBar(
+                            store: store,
+                            onSettings: _settings,
+                            compact: keyboard,
+                          )
+                        else
+                          Container(
+                            height: 58,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: desktop ? 36 : 18,
+                            ),
+                            decoration: const BoxDecoration(
+                              color: InkColors.surface,
+                              border: Border(
+                                bottom: BorderSide(color: InkColors.line),
                               ),
-                              const SizedBox(width: 9),
-                              const Text(
-                                'Workspace',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: InkColors.muted,
-                                ),
-                              ),
-                              const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 9),
-                                child: Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 16,
-                                  color: InkColors.muted,
-                                ),
-                              ),
-                              Text(
-                                _tab.label,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ] else ...[
-                              const FlowerMark(size: 30),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      'Everafter',
-                                      style: titleStyle(25),
+                            ),
+                            child: Row(
+                              children: [
+                                if (desktop) ...[
+                                  const Icon(
+                                    Icons.grid_view_outlined,
+                                    size: 15,
+                                    color: InkColors.muted,
+                                  ),
+                                  const SizedBox(width: 9),
+                                  const Text(
+                                    'Workspace',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: InkColors.muted,
                                     ),
                                   ),
-                                ),
-                              ),
-                            ],
-                            if (desktop) const Spacer(),
-                            ListenableBuilder(
-                              listenable: store,
-                              builder: (_, _) => Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    store.storageError == null
-                                        ? Icons.circle
-                                        : Icons.warning_amber_rounded,
-                                    size: store.storageError == null ? 6 : 16,
-                                    color: store.storageError == null
-                                        ? InkColors.sage
-                                        : InkColors.rose,
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Text(
-                                    store.storageError != null
-                                        ? 'Unsaved'
-                                        : store.saving
-                                        ? 'Saving…'
-                                        : desktop
-                                        ? 'Saved on this device'
-                                        : 'Local plan',
-                                    style: const TextStyle(
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                    ),
+                                    child: Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 16,
                                       color: InkColors.muted,
-                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  Text(
+                                    _tab.label,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ] else ...[
+                                  const FlowerMark(size: 30),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          'Everafter',
+                                          style: titleStyle(25),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ],
-                              ),
-                            ),
-                            if (!desktop)
-                              IconButton(
-                                onPressed: _settings,
-                                tooltip: 'Planner settings',
-                                icon: const Icon(Icons.tune_rounded, size: 20),
-                              ),
-                          ],
-                        ),
-                      ),
-                      ListenableBuilder(
-                        listenable: store,
-                        builder: (_, _) => store.storageError == null
-                            ? const SizedBox.shrink()
-                            : ColoredBox(
-                                color: InkColors.pale,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                  ),
-                                  child: Row(
+                                if (desktop) const Spacer(),
+                                ListenableBuilder(
+                                  listenable: store,
+                                  builder: (_, _) => Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Expanded(
-                                        child: Text(store.storageError!),
+                                      Icon(
+                                        store.storageError == null
+                                            ? Icons.circle
+                                            : Icons.warning_amber_rounded,
+                                        size: store.storageError == null
+                                            ? 6
+                                            : 16,
+                                        color: store.storageError == null
+                                            ? InkColors.sage
+                                            : InkColors.rose,
                                       ),
-                                      TextButton(
-                                        onPressed: _settings,
-                                        child: const Text('Settings'),
-                                      ),
-                                      TextButton(
-                                        onPressed: store.retrySave,
-                                        child: const Text('Retry'),
+                                      const SizedBox(width: 7),
+                                      Text(
+                                        store.storageError != null
+                                            ? 'Unsaved'
+                                            : store.saving
+                                            ? 'Saving…'
+                                            : desktop
+                                            ? 'Saved on this device'
+                                            : 'Local plan',
+                                        style: const TextStyle(
+                                          color: InkColors.muted,
+                                          fontSize: 12,
+                                        ),
                                       ),
                                     ],
                                   ),
                                 ),
-                              ),
-                      ),
-                      Expanded(
-                        child: IndexedStack(
-                          index: _tab.index,
-                          children: [
-                            BudgetPage(store: store),
-                            CalendarPage(store: store),
-                            TasksPage(store: store),
-                            NotesPage(store: store),
-                            GuestsPage(store: store),
-                          ],
+                                if (!desktop)
+                                  IconButton(
+                                    onPressed: _settings,
+                                    tooltip: 'Planner settings',
+                                    icon: const Icon(
+                                      Icons.tune_rounded,
+                                      size: 20,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ListenableBuilder(
+                          listenable: store,
+                          builder: (_, _) => store.storageError == null
+                              ? const SizedBox.shrink()
+                              : ColoredBox(
+                                  color: InkColors.pale,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(store.storageError!),
+                                        ),
+                                        if (!phone)
+                                          TextButton(
+                                            onPressed: _settings,
+                                            child: const Text('Settings'),
+                                          ),
+                                        TextButton(
+                                          onPressed: store.retrySave,
+                                          child: const Text('Retry'),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                         ),
-                      ),
-                    ],
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            excludeFromSemantics: true,
+                            onTap: keyboard
+                                ? () => FocusScope.of(context).unfocus()
+                                : null,
+                            child: IndexedStack(
+                              index: _tab.index,
+                              children: [
+                                for (final item in PlannerTab.values)
+                                  _page(item),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
       },
+    );
+  }
+}
+
+class _PhoneBar extends StatelessWidget {
+  const _PhoneBar({
+    required this.store,
+    required this.onSettings,
+    required this.compact,
+  });
+  final PlannerStore store;
+  final VoidCallback onSettings;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final apple = isAppleMobile(context);
+    if (compact) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(left: 18, right: 6),
+      child: Row(
+        children: [
+          const FlowerMark(size: 27),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'Everafter',
+                  style: titleStyle(23).copyWith(color: InkColors.plum),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          ListenableBuilder(
+            listenable: store,
+            builder: (_, _) {
+              final error = store.storageError != null;
+              final status = error
+                  ? 'Unsaved'
+                  : store.saving
+                  ? 'Saving…'
+                  : 'Saved';
+              return Semantics(
+                label: error || store.saving ? status : 'Saved on this device',
+                excludeSemantics: true,
+                child: Row(
+                  children: [
+                    Icon(
+                      error
+                          ? Icons.warning_amber_rounded
+                          : store.saving
+                          ? Icons.sync_rounded
+                          : apple
+                          ? ios.CupertinoIcons.checkmark_circle
+                          : Icons.check_circle_outline_rounded,
+                      size: 16,
+                      color: error ? InkColors.rose : InkColors.sage,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      status,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: error ? InkColors.rose : InkColors.sage,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(width: 3),
+          IconButton(
+            tooltip: 'Planner settings',
+            onPressed: onSettings,
+            color: InkColors.plum,
+            icon: Icon(
+              apple ? ios.CupertinoIcons.gear_alt : Icons.settings_outlined,
+              size: 23,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

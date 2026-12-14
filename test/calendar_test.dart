@@ -1,6 +1,9 @@
+import 'package:cupertino_ui/cupertino_ui.dart' as ios;
+import 'package:everafter/design.dart';
 import 'package:everafter/features/calendar_math.dart';
 import 'package:everafter/features/calendar_page.dart';
 import 'package:everafter/planner.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -178,6 +181,168 @@ void main() {
     expect(store.tasks.single.done, isTrue);
     expect(tester.takeException(), isNull);
   });
+
+  const phones = TargetPlatformVariant({
+    TargetPlatform.iOS,
+    TargetPlatform.android,
+  });
+
+  testWidgets(
+    'phone week shows upcoming entries, pages by swipe and returns to today',
+    (tester) async {
+      tester.view.useSize(const Size(360, 740));
+      final today = calendarDay(DateTime.now());
+      final next = moveDays(today, 2);
+      final store = PlannerStore()
+        ..saveEvent(event('Venue tour', next, moveDays(next, 2), allDay: true));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: plannerTheme(),
+          home: Scaffold(body: CalendarPage(store: store)),
+        ),
+      );
+      expect(find.byTooltip('Next week'), findsOneWidget);
+      expect(find.text('Venue tour').hitTestable(), findsOneWidget);
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(
+        tester,
+        meetsGuideline(
+          defaultTargetPlatform == TargetPlatform.iOS
+              ? iOSTapTargetGuideline
+              : androidTapTargetGuideline,
+        ),
+      );
+      await tester.drag(find.byKey(ValueKey(today)), const Offset(-140, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(moveDays(today, 7))), findsOneWidget);
+      expect(find.text('Venue tour'), findsNothing);
+      await tester.tap(find.text('Today'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Month'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Next month'), findsOneWidget);
+      await tester.drag(find.byKey(ValueKey(today)), const Offset(-140, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(moveMonths(today, 1))), findsOneWidget);
+      await tester.tap(find.text('Today'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Jump to date'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(
+          defaultTargetPlatform == TargetPlatform.iOS
+              ? ios.CupertinoDatePicker
+              : DatePickerDialog,
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+    variant: phones,
+  );
+
+  testWidgets('phone search and event editor work with a landscape keyboard', (
+    tester,
+  ) async {
+    tester.view.useSize(const Size(844, 390));
+    addTearDown(tester.view.resetViewInsets);
+    final day = DateTime(2030, 4, 7, 9);
+    final store = PlannerStore()
+      ..saveEvent(event('Florist', day, day.add(const Duration(hours: 1))));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: plannerTheme(),
+        home: Scaffold(body: CalendarPage(store: store)),
+      ),
+    );
+    await tester.tap(find.byTooltip('Search calendar'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 232);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'flori');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Florist'));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Next day'), findsOneWidget);
+    await tester.tap(find.text('Florist'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Start time'));
+    await tester.tap(find.byTooltip('Start time'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byType(
+        defaultTargetPlatform == TargetPlatform.iOS
+            ? ios.CupertinoDatePicker
+            : TimePickerDialog,
+      ),
+      findsOneWidget,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText).first, 'Bouquet fitting');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 232);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save event'));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(store.events.single.title, 'Bouquet fitting');
+    expect(store.events.single.start, day);
+    await tester.tap(find.text('Bouquet fitting'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Delete event'));
+    await tester.tap(find.text('Delete event'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep event'));
+    await tester.pumpAndSettle();
+    expect(store.events.single.title, 'Bouquet fitting');
+    await tester.tap(find.text('Delete event'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete event').last);
+    await tester.pumpAndSettle();
+    expect(store.events, isEmpty);
+    expect(tester.takeException(), isNull);
+  }, variant: phones);
+
+  testWidgets(
+    'small phones keep calendar and event fields usable at large text sizes',
+    (tester) async {
+      tester.view.useSize(const Size(320, 568));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.7;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final store = PlannerStore.sample();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: plannerTheme(),
+          home: Scaffold(body: CalendarPage(store: store)),
+        ),
+      );
+      await tester.tap(find.text('Month'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add event'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save event'));
+      await tester.pumpAndSettle();
+      expect(find.text('Give this event a title.'), findsOneWidget);
+      await tester.enterText(find.byType(EditableText).first, 'Rehearsal');
+      await tester.ensureVisible(find.text('All day'));
+      await tester.tap(find.text('All day'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Start time'), findsNothing);
+      await tester.ensureVisible(find.text('Does not repeat'));
+      await tester.tap(find.text('Does not repeat'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Weekly').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save series'));
+      await tester.pumpAndSettle();
+      final saved = store.events.singleWhere((e) => e.title == 'Rehearsal');
+      expect(saved.allDay, isTrue);
+      expect(saved.repeat, EventRepeat.weekly);
+      expect(tester.takeException(), isNull);
+    },
+    variant: phones,
+  );
 
   testWidgets('desktop month supports moving an event to a new day and undo', (
     tester,

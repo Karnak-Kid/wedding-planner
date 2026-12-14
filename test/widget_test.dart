@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart' as ios;
 import 'package:everafter/design.dart';
 import 'package:everafter/main.dart';
 import 'package:everafter/planner.dart';
@@ -48,11 +49,11 @@ void main() {
   testWidgets(
     'phone provides bottom navigation for all five tools',
     (tester) async {
-      final ios = defaultTargetPlatform == TargetPlatform.iOS;
-      final insets = ios
+      final apple = defaultTargetPlatform == TargetPlatform.iOS;
+      final insets = apple
           ? const FakeViewPadding(top: 59, bottom: 34)
           : const FakeViewPadding(top: 24, bottom: 24);
-      tester.view.physicalSize = ios
+      tester.view.physicalSize = apple
           ? const Size(393, 852)
           : const Size(360, 740);
       tester.view.devicePixelRatio = 1;
@@ -61,23 +62,24 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(EverafterApp(store: PlannerStore.sample()));
       await tester.pumpAndSettle();
-      expect(find.byType(NavigationDestination), findsNWidgets(5));
+      final nav = find.byType(apple ? ios.CupertinoTabBar : NavigationBar);
+      expect(nav, findsOneWidget);
+      if (!apple) expect(find.byType(NavigationDestination), findsNWidgets(5));
       expect(
         tester.getTopLeft(find.byTooltip('Planner settings')).dy,
         greaterThanOrEqualTo(insets.top),
       );
       expect(
-        tester.getBottomLeft(find.byType(NavigationDestination).first).dy,
+        tester
+            .getBottomLeft(
+              find.descendant(of: nav, matching: find.text('Budget')).first,
+            )
+            .dy,
         lessThanOrEqualTo(tester.view.physicalSize.height - insets.bottom),
       );
       for (final label in ['Calendar', 'To-dos', 'Notes', 'Guests', 'Budget']) {
         await tester.tap(
-          find
-              .descendant(
-                of: find.byType(NavigationBar),
-                matching: find.text(label),
-              )
-              .first,
+          find.descendant(of: nav, matching: find.text(label)).first,
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
@@ -109,7 +111,7 @@ void main() {
         tester.view.viewPadding = insets;
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.byType(NavigationBar), findsOneWidget);
+        expect(find.byType(ios.CupertinoTabBar), findsOneWidget);
         expect(find.text('New note').hitTestable(), findsOneWidget);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),

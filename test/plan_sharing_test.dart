@@ -165,7 +165,8 @@ void main() {
         find.textContaining('${incoming.options.length} venue options'),
         findsOneWidget,
       );
-      await _tap(tester, 'Cancel');
+      await tester.tap(find.byTooltip('Cancel'));
+      await tester.pumpAndSettle();
       expect(local.exportJson(), before);
       expect(writes, isEmpty);
       await _tap(tester, 'Import plan file');

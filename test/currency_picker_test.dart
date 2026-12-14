@@ -40,6 +40,33 @@ Future<void> _search(WidgetTester tester, String term) async {
 }
 
 void main() {
+  testWidgets(
+    'the phone currency search stays focused when the keyboard opens',
+    (tester) async {
+      final store = PlannerStore();
+      await _mount(tester, store, const Size(320, 620));
+      await tester.tap(_key('currency-search'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+      await tester.pumpAndSettle();
+      final field = tester.widget<EditableText>(find.byType(EditableText));
+      expect(field.focusNode.hasFocus, isTrue);
+      tester.testTextInput.enterText('EGP');
+      await tester.pumpAndSettle();
+      final row = _key('currency-select-EGP');
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(store.displayCurrencyCode, 'EGP');
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
+
   testWidgets('assistive technology can activate the currency independently', (
     tester,
   ) async {
@@ -155,7 +182,7 @@ void main() {
         tester.widget<TextField>(_key('currency-rate-input')).controller!.text,
         isEmpty,
       );
-      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.byTooltip('Cancel'));
       await tester.pumpAndSettle();
       expect(store.displayCurrencyCode, 'ZZZ');
       expect(store.rateFor('USD'), isNull);

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'design.dart';
+import 'mobile.dart';
 import 'plan_files.dart';
 import 'planner.dart';
 
@@ -12,8 +13,9 @@ Future<void> showPlannerSettings(
   PlannerStore store, {
   Future<String?> Function() pickFile = pickPlanFile,
   Future<bool> Function(String) exportFile = exportPlanFile,
-}) => showDialog<void>(
+}) => showPlannerEditor<void>(
   context: context,
+  barrierDismissible: true,
   builder: (_) => _PlannerSettings(
     store: store,
     pickFile: pickFile,
@@ -37,11 +39,14 @@ class _PlannerSettings extends StatefulWidget {
 class _PlannerSettingsState extends State<_PlannerSettings> {
   late final _name = TextEditingController(text: widget.store.weddingName);
   late DateTime? _date = widget.store.weddingDate;
-  String? _status;
+  String? _status, _nameError;
+  final _nameFocus = FocusNode();
+  final _statusKey = GlobalKey();
   bool _error = false;
   bool _busy = false;
   @override
   void dispose() {
+    _nameFocus.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -52,6 +57,17 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
         _status = text;
         _error = error;
       });
+      if (usePhoneLayout(context)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final status = _statusKey.currentContext;
+          if (status != null) {
+            Scrollable.ensureVisible(
+              status,
+              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+            );
+          }
+        });
+      }
     }
   }
 
@@ -102,26 +118,14 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
           _message('Enter a wedding name before exporting.', error: true);
           return;
         }
-        final saveEdits = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Include your settings changes?'),
-            content: const Text(
-              'Save the wedding name and date shown here so your exported file includes them.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Save and export'),
-              ),
-            ],
-          ),
+        final saveEdits = await confirmPlannerAction(
+          context,
+          title: 'Include your settings changes?',
+          message: 'Save the wedding name and date shown here so your exported file includes them.',
+          confirm: 'Save and export',
+          destructive: false,
         );
-        if (saveEdits != true || !mounted) return;
+        if (!saveEdits || !mounted) return;
         widget.store.setWedding(name, _date);
       }
       if (widget.store.saving) await widget.store.saved;
@@ -165,7 +169,8 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
         }
       }
       if (!mounted) return;
-      final reviewed = await showDialog<PlannerStore>(
+      final reviewed = await showPlannerEditor<PlannerStore>(
+        barrierDismissible: true,
         context: context,
         builder: (_) => _RestoreDialog(filePreview: imported),
       );
@@ -203,38 +208,89 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
   }
 
   Future<void> _blank() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Start a blank plan?', style: titleStyle(25)),
-        content: const Text(
-          'This will remove your guest list, venue options, costs, notes, events, and to-dos from this device. Copy a backup first if you want to keep them.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Start blank plan'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmPlannerAction(
+      context,
+      title: 'Start a blank plan?',
+      message: 'This will remove your guest list, venue options, costs, notes, events, and to-dos from this device. Copy a backup first if you want to keep them.',
+      confirm: 'Start blank plan',
     );
-    if (confirmed != true || !mounted) return;
-    widget.store.restore(PlannerStore().exportJson());
+    if (!confirmed || !mounted) return;
+    setState(() => _busy = true);
+    final cleared = await widget.store.replaceWithBackup(PlannerStore());
+    if (!mounted) return;
+    if (!cleared) {
+      setState(() => _busy = false);
+      _message(
+        'Couldn’t save a blank plan. Your current plan is unchanged.',
+        error: true,
+      );
+      return;
+    }
     Navigator.pop(context);
   }
 
+  void _save() {
+    if (_name.text.trim().isEmpty) {
+      setState(() => _nameError = 'Enter a wedding name.');
+      _nameFocus.requestFocus();
+      return;
+    }
+    widget.store.setWedding(_name.text.trim(), _date);
+    Navigator.pop(context);
+  }
+
+  Widget _fileActions() => Material(
+    color: InkColors.surface,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: const BorderSide(color: InkColors.line),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      children: [
+        for (final (label, icon, action) in [
+          ('Export plan file', Icons.ios_share_rounded, _export),
+          (
+            'Import plan file',
+            Icons.folder_open_rounded,
+            () => _restore(fromFile: true),
+          ),
+          ('Copy backup', Icons.copy_rounded, _copy),
+          (
+            'Restore backup',
+            Icons.restore_rounded,
+            () => _restore(fromFile: false),
+          ),
+        ]) ...[
+          if (label != 'Export plan file') const Divider(height: 1, indent: 54),
+          ListTile(
+            leading: Icon(icon, color: InkColors.plum, size: 21),
+            title: Text(label),
+            trailing: const Icon(
+              Icons.chevron_right_rounded,
+              color: InkColors.muted,
+              size: 20,
+            ),
+            enabled: !_busy,
+            onTap: _busy ? null : action,
+          ),
+        ],
+      ],
+    ),
+  );
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-    title: Text('Planner settings', style: titleStyle(28)),
-    content: SizedBox(
+  Widget build(BuildContext context) {
+    final phone = usePhoneLayout(context);
+    return PlannerEditor(
+      title: 'Planner settings',
+      titleSize: 28,
       width: 440,
-      child: Column(
+      cancel: 'Close',
+      busy: _busy,
+      onSubmit: _busy ? null : _save,
+      submit: 'Save settings',
+      content: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -242,7 +298,12 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
           PlannerTextField(
             controller: _name,
             maxLength: 70,
-            decoration: const InputDecoration(
+            focusNode: _nameFocus,
+            onChanged: (_) {
+              if (_nameError != null) setState(() => _nameError = null);
+            },
+            decoration: InputDecoration(
+              errorText: _nameError,
               labelText: 'Wedding name',
               counterText: '',
             ),
@@ -254,11 +315,15 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
                 child: OutlinedButton.icon(
                   icon: const Icon(Icons.calendar_month_outlined, size: 18),
                   onPressed: () async {
-                    final picked = await showDatePicker(
+                    final initial = _date ?? DateTime.now();
+                    final picked = await showPlannerDatePicker(
+                      helpText: 'Wedding date',
                       context: context,
-                      initialDate: _date ?? DateTime.now(),
-                      firstDate: DateTime(1900),
-                      lastDate: DateTime(2200),
+                      initialDate: initial,
+                      firstDate: initial.year < 1900 ? initial : DateTime(1900),
+                      lastDate: initial.year > 2200
+                          ? initial
+                          : DateTime(2200, 12, 31),
                     );
                     if (picked != null && mounted) {
                       setState(() => _date = picked);
@@ -287,50 +352,61 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
           const Divider(height: 32),
           Text('Back up and share', style: titleStyle(21)),
           const SizedBox(height: 6),
-          const Text(
-            'Export your saved plan as a JSON file to keep a backup or send to your partner. It includes your guests, costs, photos, notes, calendar, and to-dos. Share it privately. Each copy is edited separately.',
-            style: TextStyle(color: InkColors.muted, fontSize: 13),
+          Text(
+            phone
+                ? 'A plan file includes all your details and photos. Share it privately. Each copy is edited separately.'
+                : 'Export your saved plan as a JSON file to keep a backup or send to your partner. It includes your guests, costs, photos, notes, calendar, and to-dos. Share it privately. Each copy is edited separately.',
+            style: const TextStyle(color: InkColors.muted, fontSize: 13),
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              FilledButton.icon(
-                onPressed: _busy ? null : _export,
-                icon: const Icon(Icons.file_download_outlined, size: 18),
-                label: const Text('Export plan file'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : () => _restore(fromFile: true),
-                icon: const Icon(Icons.file_upload_outlined, size: 18),
-                label: const Text('Import plan file'),
-              ),
-            ],
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              TextButton.icon(
-                onPressed: _busy ? null : _copy,
-                icon: const Icon(Icons.copy_rounded, size: 16),
-                label: const Text('Copy backup'),
-              ),
-              TextButton.icon(
-                onPressed: _busy ? null : () => _restore(fromFile: false),
-                icon: const Icon(Icons.restore_rounded, size: 17),
-                label: const Text('Restore backup'),
-              ),
-            ],
-          ),
+          if (phone)
+            _fileActions()
+          else ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                FilledButton.icon(
+                  onPressed: _busy ? null : _export,
+                  icon: const Icon(Icons.file_download_outlined, size: 18),
+                  label: const Text('Export plan file'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _restore(fromFile: true),
+                  icon: const Icon(Icons.file_upload_outlined, size: 18),
+                  label: const Text('Import plan file'),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: _busy ? null : _copy,
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: const Text('Copy backup'),
+                ),
+                TextButton.icon(
+                  onPressed: _busy ? null : () => _restore(fromFile: false),
+                  icon: const Icon(Icons.restore_rounded, size: 17),
+                  label: const Text('Restore backup'),
+                ),
+              ],
+            ),
+          ],
+          if (_busy && phone) const LinearProgressIndicator(),
           if (_status != null)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: Text(
-                _status!,
-                style: TextStyle(
-                  color: _error ? InkColors.rose : InkColors.sage,
-                  fontSize: 13,
+              child: Semantics(
+                key: _statusKey,
+                liveRegion: true,
+                child: Text(
+                  _status!,
+                  style: TextStyle(
+                    color: _error ? InkColors.rose : InkColors.sage,
+                    fontSize: 13,
+                  ),
                 ),
               ),
             ),
@@ -339,33 +415,17 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               onPressed: _busy ? null : _blank,
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
               icon: const Icon(Icons.note_add_outlined, size: 17),
               label: const Text('Start a blank plan'),
             ),
           ),
         ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: _busy ? null : () => Navigator.pop(context),
-        child: const Text('Close'),
-      ),
-      FilledButton(
-        onPressed: _busy
-            ? null
-            : () {
-                if (_name.text.trim().isEmpty) {
-                  _message('Enter a wedding name.', error: true);
-                  return;
-                }
-                widget.store.setWedding(_name.text.trim(), _date);
-                Navigator.pop(context);
-              },
-        child: const Text('Save settings'),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 class _RestoreDialog extends StatefulWidget {
@@ -388,6 +448,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   void _verify() {
     try {
       final plan = PlannerStore()..restore(_text.text, persist: false);
+      FocusScope.of(context).unfocus();
       setState(() {
         _preview = plan;
         _error = null;
@@ -400,62 +461,58 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-    title: Text(
-      widget.filePreview == null ? 'Restore a backup' : 'Import plan file?',
-      style: titleStyle(25),
-    ),
-    content: SizedBox(
-      width: 420,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (widget.filePreview == null) ...[
-            const Text(
-              'Paste the backup text below. You can review its contents before replacing this plan.',
+  Widget build(BuildContext context) => PlannerEditor(
+    title: widget.filePreview == null
+        ? 'Restore a backup'
+        : 'Import plan file?',
+    titleSize: 25,
+    width: 420,
+    submit: _preview == null ? 'Review backup' : 'Replace plan',
+    onSubmit: _preview == null
+        ? _verify
+        : () => Navigator.pop(context, _preview),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.filePreview == null &&
+            (_preview == null || !usePhoneLayout(context))) ...[
+          const Text(
+            'Paste the backup text below. You can review its contents before replacing this plan.',
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _text,
+            minLines: 3,
+            maxLines: 5,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              labelText: 'Backup text',
+              errorText: _error,
+              errorMaxLines: 3,
             ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _text,
-              minLines: 3,
-              maxLines: 5,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                labelText: 'Backup text',
-                errorText: _error,
-                errorMaxLines: 3,
-              ),
-              onChanged: (_) => setState(() {
-                _preview = null;
-                _error = null;
-              }),
-            ),
-          ],
-          if (_preview case final p?)
-            Padding(
-              padding: const EdgeInsets.only(top: 14),
-              child: Text(
-                'Replace the current plan with “${p.weddingName}”? The backup has ${p.options.length} venue options, ${p.events.length} events, ${p.tasks.length} to-dos, and ${p.notes.length} notes. Its guest list includes ${p.totalGuestCount} people.\n\nThis replaces all entries on this device. To keep both copies, cancel and export your current plan first.',
-              ),
-            ),
+            onChanged: (_) => setState(() {
+              _preview = null;
+              _error = null;
+            }),
+          ),
         ],
-      ),
+        if (_preview case final p?)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Text(
+              'Replace the current plan with “${p.weddingName}”? The backup has ${p.options.length} venue options, ${p.events.length} events, ${p.tasks.length} to-dos, and ${p.notes.length} notes. Its guest list includes ${p.totalGuestCount} people.\n\nThis replaces all entries on this device. To keep both copies, cancel and export your current plan first.',
+            ),
+          ),
+        if (widget.filePreview == null &&
+            _preview != null &&
+            usePhoneLayout(context))
+          TextButton(
+            onPressed: () => setState(() => _preview = null),
+            child: const Text('Edit backup text'),
+          ),
+      ],
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: _preview == null
-            ? _verify
-            : () => Navigator.pop(context, _preview),
-        child: Text(_preview == null ? 'Review backup' : 'Replace plan'),
-      ),
-    ],
   );
 }

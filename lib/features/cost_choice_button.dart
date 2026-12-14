@@ -20,7 +20,12 @@ class _CostChoiceButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = item.selectedChoice;
-    final height = compact ? 44.0 : 33.0;
+    final phone = usePhoneLayout(context);
+    final height = phone
+        ? 48.0
+        : compact
+        ? 44.0
+        : 33.0;
     if (active == null) {
       final label = 'Compare quotes for ${item.name}';
       return Tooltip(
@@ -29,17 +34,20 @@ class _CostChoiceButton extends StatelessWidget {
         child: TextButton.icon(
           onPressed: onManage,
           icon: const Icon(Icons.compare_arrows_rounded, size: 16),
-          label: Text('Compare quotes', semanticsLabel: label),
+          label: Text(
+            'Compare quotes',
+            semanticsLabel: label,
+            style: TextStyle(
+              fontSize: phone ? 13 : 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           style: TextButton.styleFrom(
             alignment: Alignment.centerLeft,
             foregroundColor: InkColors.plum,
             minimumSize: Size(0, height),
             padding: const EdgeInsets.symmetric(horizontal: 3),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            textStyle: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
           ),
         ),
       );
@@ -138,8 +146,8 @@ class _CostChoiceButton extends StatelessWidget {
                     active.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
+                    style: TextStyle(
+                      fontSize: phone ? 13 : 12,
                       fontWeight: FontWeight.w600,
                       color: InkColors.plum,
                     ),

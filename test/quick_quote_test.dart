@@ -1,4 +1,5 @@
 import 'package:everafter/features/budget_page.dart';
+import 'package:everafter/mobile.dart';
 import 'package:everafter/planner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -78,7 +79,7 @@ void main() {
 
       await tap(find.text('Dinner'));
       final fields = find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(PlannerEditor),
         matching: find.byType(EditableText),
       );
       await tester.enterText(fields.first, 'Reception dinner');

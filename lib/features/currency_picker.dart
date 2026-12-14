@@ -2,11 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../currencies.dart';
 import '../design.dart';
+import '../mobile.dart';
 import '../planner.dart';
 
 Future<void> showCurrencyPicker(BuildContext context, PlannerStore store) =>
-    showDialog<void>(
+    showPlannerEditor<void>(
       context: context,
+      barrierDismissible: true,
       builder: (_) => _CurrencyPicker(store: store),
     );
 
@@ -31,6 +33,9 @@ class _CurrencyPicker extends StatefulWidget {
 class _CurrencyPickerState extends State<_CurrencyPicker> {
   final _query = TextEditingController();
   final _rows = ScrollController();
+  // Preserve the search field's input connection when the keyboard moves the
+  // header from the fixed area into the scrollable list.
+  final _headerKey = GlobalKey();
 
   PlannerStore get store => widget.store;
 
@@ -46,9 +51,15 @@ class _CurrencyPickerState extends State<_CurrencyPicker> {
     if (_rows.hasClients) _rows.jumpTo(0);
   }
 
+  void _clear() {
+    _query.clear();
+    _search('');
+  }
+
   Future<void> _editRate(String code) async {
-    final applied = await showDialog<bool>(
+    final applied = await showPlannerEditor<bool>(
       context: context,
+      barrierDismissible: true,
       builder: (_) => _RateDialog(store: store, code: code),
     );
     if (applied == true && mounted) Navigator.pop(context);
@@ -113,13 +124,7 @@ class _CurrencyPickerState extends State<_CurrencyPicker> {
                 'No matching currencies',
                 style: TextStyle(fontWeight: FontWeight.w600),
               ),
-              TextButton(
-                onPressed: () {
-                  _query.clear();
-                  _search('');
-                },
-                child: const Text('Clear search'),
-              ),
+              TextButton(onPressed: _clear, child: const Text('Clear search')),
             ],
           ),
         ),
@@ -127,29 +132,28 @@ class _CurrencyPickerState extends State<_CurrencyPicker> {
   }
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-    clipBehavior: Clip.antiAlias,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 480, maxHeight: 580),
-      child: ListenableBuilder(
-        listenable: store,
-        builder: (_, _) {
-          final header = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('Display currency', style: titleStyle(26)),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    tooltip: 'Close currency picker',
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                  ),
-                ],
-              ),
+  Widget build(BuildContext context) {
+    final phone = usePhoneLayout(context);
+    final typing = phone && MediaQuery.viewInsetsOf(context).bottom > 0;
+    final content = ListenableBuilder(
+      listenable: store,
+      builder: (_, _) {
+        final header = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Display currency', style: titleStyle(26)),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  tooltip: 'Close currency picker',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                ),
+              ],
+            ),
+            if (!typing) ...[
               Text(
                 'Your original prices stay in ${store.currencyCode}. Star currencies to keep them at the top.',
                 style: const TextStyle(
@@ -159,6 +163,16 @@ class _CurrencyPickerState extends State<_CurrencyPicker> {
                 ),
               ),
               const SizedBox(height: 14),
+            ],
+            if (phone)
+              MobileSearchField(
+                key: const ValueKey('currency-search'),
+                controller: _query,
+                hint: 'Search currencies',
+                onChanged: _search,
+                onClear: _clear,
+              )
+            else
               TextField(
                 key: const ValueKey('currency-search'),
                 controller: _query,
@@ -174,67 +188,79 @@ class _CurrencyPickerState extends State<_CurrencyPicker> {
                       ? null
                       : IconButton(
                           tooltip: 'Clear search',
-                          onPressed: () {
-                            _query.clear();
-                            _search('');
-                          },
+                          onPressed: _clear,
                           icon: const Icon(Icons.close_rounded, size: 17),
                         ),
                 ),
               ),
-            ],
-          );
-          final info = Text(
-            'Reference rates · $currencyRateSource · $currencyRateDate',
-            style: const TextStyle(
-              color: InkColors.muted,
-              fontSize: 12,
-              height: 1.4,
-            ),
-          );
-          final entries = _sections();
-          return LayoutBuilder(
-            builder: (context, box) {
-              final narrow = box.maxWidth < 370;
-              final inset = narrow ? 14.0 : 20.0;
-              final heading = Padding(
-                padding: EdgeInsets.fromLTRB(inset, 12, inset, 12),
-                child: header,
+          ],
+        );
+        final info = Text(
+          'Reference rates · $currencyRateSource · $currencyRateDate',
+          style: const TextStyle(
+            color: InkColors.muted,
+            fontSize: 12,
+            height: 1.4,
+          ),
+        );
+        final entries = _sections();
+        return LayoutBuilder(
+          builder: (context, box) {
+            final narrow = box.maxWidth < 370;
+            final inset = narrow ? 14.0 : 20.0;
+            final heading = Padding(
+              key: _headerKey,
+              padding: EdgeInsets.fromLTRB(inset, 12, inset, 12),
+              child: header,
+            );
+            final source = Padding(
+              padding: EdgeInsets.symmetric(horizontal: inset, vertical: 11),
+              child: info,
+            );
+            // Keep the whole sheet reachable on short screens with a keyboard.
+            if (box.maxHeight <
+                230 + MediaQuery.textScalerOf(context).scale(130)) {
+              return ListView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                controller: _rows,
+                children: [heading, ...entries, source],
               );
-              final source = Padding(
-                padding: EdgeInsets.symmetric(horizontal: inset, vertical: 11),
-                child: info,
-              );
-              // Keep the whole sheet reachable on short screens with a keyboard.
-              if (box.maxHeight <
-                  230 + MediaQuery.textScalerOf(context).scale(130)) {
-                return ListView(
-                  controller: _rows,
-                  children: [heading, source, ...entries],
-                );
-              }
-              return Column(
-                children: [
-                  heading,
-                  const Divider(height: 1),
-                  Expanded(
-                    child: ListView.builder(
-                      controller: _rows,
-                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                      itemCount: entries.length,
-                      itemBuilder: (_, i) => entries[i],
-                    ),
+            }
+            return Column(
+              children: [
+                heading,
+                const Divider(height: 1),
+                Expanded(
+                  child: ListView.builder(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    controller: _rows,
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                    itemCount: entries.length,
+                    itemBuilder: (_, i) => entries[i],
                   ),
-                  const Divider(height: 1),
-                  Align(alignment: Alignment.centerLeft, child: source),
-                ],
-              );
-            },
-          );
-        },
+                ),
+                const Divider(height: 1),
+                Align(alignment: Alignment.centerLeft, child: source),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (phone) {
+      return Scaffold(body: SafeArea(child: content));
+    }
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 580),
+        child: content,
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Caption extends StatelessWidget {
@@ -439,71 +465,59 @@ class _RateDialogState extends State<_RateDialog> {
         currencyUsdRates[base] != null && currencyUsdRates[code] != null;
     final custom = widget.store.hasCustomRate(code);
     final isSelected = widget.store.displayCurrencyCode == code;
-    return AlertDialog(
-      scrollable: true,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-      title: Text('Exchange rate', style: titleStyle(25)),
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'How many $code equal 1 $base?',
-              style: const TextStyle(fontWeight: FontWeight.w600),
+    return PlannerEditor(
+      width: 360,
+      title: 'Exchange rate',
+      titleSize: 25,
+      submit: isSelected ? 'Save rate' : 'Use $code',
+      onSubmit: _apply,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'How many $code equal 1 $base?',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            bundled
+                ? 'Bundled rate · 1 $base ≈ ${_rateText(currencyUsdRates[code]! / currencyUsdRates[base]!)} $code · $currencyRateDate'
+                : 'Enter a rate from your bank or vendor.',
+            style: const TextStyle(fontSize: 13, color: InkColors.muted),
+          ),
+          const SizedBox(height: 15),
+          TextField(
+            controller: _rate,
+            autofocus: usePhoneLayout(context),
+            key: const ValueKey('currency-rate-input'),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            autocorrect: false,
+            enableSuggestions: false,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (_) => _apply(),
+            decoration: InputDecoration(
+              labelText: '$code per $base',
+              errorText: _error,
+              errorMaxLines: 3,
             ),
-            const SizedBox(height: 8),
-            Text(
-              bundled
-                  ? 'Bundled rate · 1 $base ≈ ${_rateText(currencyUsdRates[code]! / currencyUsdRates[base]!)} $code · $currencyRateDate'
-                  : 'Enter a rate from your bank or vendor.',
-              style: const TextStyle(fontSize: 13, color: InkColors.muted),
-            ),
-            const SizedBox(height: 15),
-            TextField(
-              controller: _rate,
-              key: const ValueKey('currency-rate-input'),
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              autocorrect: false,
-              enableSuggestions: false,
-              onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
-              },
-              onSubmitted: (_) => _apply(),
-              decoration: InputDecoration(
-                labelText: '$code per $base',
-                errorText: _error,
-                errorMaxLines: 3,
+          ),
+          if (custom && bundled)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () {
+                  widget.store.resetRate(code);
+                  widget.store.selectDisplayCurrency(code);
+                  Navigator.pop(context, true);
+                },
+                child: const Text('Use reference rate'),
               ),
             ),
-            if (custom && bundled)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () {
-                    widget.store.resetRate(code);
-                    widget.store.selectDisplayCurrency(code);
-                    Navigator.pop(context, true);
-                  },
-                  child: const Text('Use reference rate'),
-                ),
-              ),
-          ],
-        ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _apply,
-          child: Text(isSelected ? 'Save rate' : 'Use $code'),
-        ),
-      ],
     );
   }
 }

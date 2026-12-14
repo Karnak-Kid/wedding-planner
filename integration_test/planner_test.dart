@@ -3,6 +3,8 @@ import 'package:everafter/features/calendar_page.dart';
 import 'package:everafter/features/guests_page.dart';
 import 'package:everafter/features/organizer_pages.dart';
 import 'package:everafter/main.dart' as app;
+import 'package:everafter/mobile.dart';
+import 'package:everafter/planner.dart';
 import 'package:everafter/storage.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,5 +45,40 @@ void main() {
     final reopened = tester.widget<app.EverafterApp>(planner).store;
     expect(reopened.storageError, isNull);
     expect(reopened.exportJson() == store.exportJson(), isTrue);
+  });
+
+  testWidgets('create and reopen a note using an isolated plan', (
+    tester,
+  ) async {
+    final sample = PlannerStore.sample();
+    await tester.pumpWidget(app.EverafterApp(store: sample));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Notes').hitTestable().first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New note').hitTestable().first);
+    await tester.pumpAndSettle();
+    final fields = find.descendant(
+      of: find.byType(PlannerEditor),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(fields.first, 'Ceremony flowers');
+    await tester.enterText(fields.last, 'Ask about peonies.');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save note').hitTestable());
+    await tester.pumpAndSettle();
+    expect(
+      sample.notes.any(
+        (note) =>
+            note.title == 'Ceremony flowers' &&
+            note.body == 'Ask about peonies.',
+      ),
+      isTrue,
+    );
+    await tester.tap(find.text('Ceremony flowers').hitTestable());
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<EditableText>(fields.last).controller.text,
+      'Ask about peonies.',
+    );
   });
 }

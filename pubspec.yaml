@@ -7,6 +7,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  cupertino_ui: ^1.1.8
+  cupertino_icons: ^1.0.8
   material_ui: ^1.1.0
   intl: ^0.20.3
   file_selector: ^1.1.0

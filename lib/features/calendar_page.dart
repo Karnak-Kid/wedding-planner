@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:cupertino_ui/cupertino_ui.dart' as ios;
 import 'package:material_ui/material_ui.dart';
 
 import '../design.dart';
+import '../mobile.dart';
 import '../planner.dart';
 import 'calendar_math.dart';
 import 'organizer_pages.dart' show showTaskEditor;
@@ -33,6 +35,11 @@ const _roseText = Color(0xff733d50);
 
 String _month(DateTime d) => _months[d.month - 1];
 String _shortDate(DateTime d) => '${_month(d).substring(0, 3)} ${d.day}';
+int _monthRows(DateTime first) {
+  final days = DateUtils.getDaysInMonth(first.year, first.month);
+  return ((first.weekday - 1 + days) / 7).ceil();
+}
+
 String _clock(BuildContext context, DateTime time) =>
     MaterialLocalizations.of(context).formatTimeOfDay(
       TimeOfDay.fromDateTime(time),
@@ -59,7 +66,8 @@ class CalendarPage extends StatefulWidget {
 
 class _CalendarPageState extends State<CalendarPage> {
   var _date = calendarDay(DateTime.now());
-  var _view = _View.month;
+  late _View _view = usePhoneLayout(context) ? _View.week : _View.month;
+  double _swipeDistance = 0;
   final _pageScroll = ScrollController();
   final _agendaKey = GlobalKey();
 
@@ -79,7 +87,7 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   Future<void> _jump() async {
-    final chosen = await showDatePicker(
+    final chosen = await showPlannerDatePicker(
       context: context,
       initialDate: _date,
       firstDate: DateTime(1),
@@ -89,8 +97,9 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   Future<void> _search() async {
-    final chosen = await showDialog<DateTime>(
+    final chosen = await showPlannerEditor<DateTime>(
       context: context,
+      barrierDismissible: true,
       builder: (_) => _CalendarSearch(store: widget.store, reference: _date),
     );
     if (mounted && chosen != null) {
@@ -105,7 +114,7 @@ class _CalendarPageState extends State<CalendarPage> {
     final master = event == null
         ? null
         : widget.store.events.where((s) => s.id == event.id).firstOrNull;
-    final date = await showDialog<DateTime>(
+    final date = await showPlannerEditor<DateTime>(
       context: context,
       builder: (_) => _EventEditor(
         store: widget.store,
@@ -148,6 +157,7 @@ class _CalendarPageState extends State<CalendarPage> {
     animation: widget.store,
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) {
+        if (usePhoneLayout(context)) return _phone(constraints);
         final narrow = constraints.maxWidth < 650;
         final inset = constraints.maxWidth < 420
             ? 14.0
@@ -219,6 +229,272 @@ class _CalendarPageState extends State<CalendarPage> {
     ),
   );
 
+  Widget _phone(BoxConstraints constraints) {
+    // Let the seven touch targets use the side margins on smaller phones.
+    const weekWidth = 7 * 48.0;
+    final inset = ((constraints.maxWidth - weekWidth) / 2).clamp(0.0, 18.0);
+    final inner = EdgeInsets.symmetric(horizontal: 18 - inset);
+    final split =
+        constraints.maxWidth >= 2 * weekWidth + 54 &&
+        constraints.maxHeight < 500;
+    final calendar = Column(
+      children: [
+        Padding(
+          padding: inner,
+          child: MobileSegments<_View>(
+            items: const {
+              _View.month: 'Month',
+              _View.week: 'Week',
+              _View.day: 'Day',
+            },
+            value: _view,
+            onChanged: (view) => setState(() => _view = view),
+          ),
+        ),
+        const SizedBox(height: 6),
+        _phoneDates(inner),
+      ],
+    );
+    final agenda = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _agenda(),
+        if (_view == _View.week) ..._upcoming(),
+        if (_view == _View.day) ...[
+          const SizedBox(height: 16),
+          _Panel(child: _hourlySchedule([_date])),
+        ],
+      ],
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: (_) => _swipeDistance = 0,
+      onHorizontalDragUpdate: (update) => _swipeDistance += update.delta.dx,
+      onHorizontalDragEnd: (end) {
+        final speed = end.primaryVelocity ?? 0;
+        if (_swipeDistance.abs() < 40 && speed.abs() < 300) return;
+        _move((speed.abs() >= 300 ? speed : _swipeDistance) < 0 ? 1 : -1);
+      },
+      child: SingleChildScrollView(
+        primary: true,
+        padding: EdgeInsets.fromLTRB(inset, 12, inset, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: inner,
+              child: MobilePageHeading(
+                title: 'Calendar',
+                action: 'Add event',
+                onPressed: () => _editEvent(),
+                secondary: IconButton(
+                  tooltip: 'Search calendar',
+                  onPressed: _search,
+                  icon: Icon(
+                    isAppleMobile(context)
+                        ? ios.CupertinoIcons.search
+                        : Icons.search_rounded,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (split)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: calendar),
+                  const SizedBox(width: 18),
+                  Expanded(child: agenda),
+                ],
+              )
+            else ...[
+              calendar,
+              const SizedBox(height: 14),
+              Padding(padding: inner, child: agenda),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _arrows() => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      IconButton(
+        tooltip: 'Previous ${_view.name}',
+        onPressed: () => _move(-1),
+        icon: const Icon(Icons.chevron_left, size: 22),
+      ),
+      IconButton(
+        tooltip: 'Next ${_view.name}',
+        onPressed: () => _move(1),
+        icon: const Icon(Icons.chevron_right, size: 22),
+      ),
+    ],
+  );
+
+  Widget _phoneDates(EdgeInsets inset) => LayoutBuilder(
+    builder: (context, size) {
+      final scaledWidth =
+          (size.maxWidth - inset.horizontal) *
+          16 /
+          MediaQuery.textScalerOf(context).scale(16);
+      final label = _view == _View.day
+          ? '${_shortDate(_date)}, ${_date.year}'
+          : '${scaledWidth < 340 ? _month(_date).substring(0, 3) : _month(_date)} ${_date.year}';
+      final month = _view == _View.month;
+      final first = month ? DateTime(_date.year, _date.month) : _date;
+      final start = mondayOf(first);
+      final rows = month ? _monthRows(first) : 1;
+      final jump = Tooltip(
+        message: 'Jump to date',
+        child: TextButton(
+          onPressed: _jump,
+          style: TextButton.styleFrom(
+            padding: EdgeInsets.zero,
+            alignment: Alignment.centerLeft,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: Text(label, style: titleStyle(19))),
+              const Icon(Icons.expand_more_rounded, size: 20),
+            ],
+          ),
+        ),
+      );
+      final actions = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: () => _select(DateTime.now()),
+            child: const Text('Today'),
+          ),
+          _arrows(),
+        ],
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: inset,
+            child: scaledWidth < 270
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [jump, actions],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: jump),
+                      actions,
+                    ],
+                  ),
+          ),
+          if (_view != _View.day) ...[
+            const SizedBox(height: 4),
+            ExcludeSemantics(
+              child: Row(
+                children: [
+                  for (final name in _days)
+                    Expanded(
+                      child: Text(
+                        scaledWidth < 300 ? name[0] : name,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: InkColors.muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            for (var row = 0; row < rows; row++)
+              Row(
+                children: [
+                  for (var col = 0; col < 7; col++)
+                    Expanded(child: _phoneDay(moveDays(start, row * 7 + col))),
+                ],
+              ),
+          ],
+        ],
+      );
+    },
+  );
+
+  Widget _phoneDay(DateTime day) {
+    final selected = DateUtils.isSameDay(day, _date);
+    final today = DateUtils.isSameDay(day, DateTime.now());
+    final events = _eventsFor(day).length;
+    final tasks = _tasksFor(day).length;
+    final label = MaterialLocalizations.of(context).formatFullDate(day);
+    return Semantics(
+      key: ValueKey(day),
+      selected: selected,
+      button: true,
+      label: [
+        if (today) 'Today',
+        label,
+        if (events > 0) events == 1 ? '1 event' : '$events events',
+        if (tasks > 0) tasks == 1 ? '1 to-do' : '$tasks to-dos',
+      ].join(', '),
+      excludeSemantics: true,
+      onTap: () => _select(day),
+      child: InkWell(
+        onTap: () => _select(day),
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Column(
+            children: [
+              Container(
+                height: 34,
+                width: 34,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected ? InkColors.plum : null,
+                  border: today ? Border.all(color: InkColors.plum) : null,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '${day.day}',
+                    style: TextStyle(
+                      color: selected
+                          ? Colors.white
+                          : _view == _View.month && _date.month != day.month
+                          ? InkColors.muted
+                          : InkColors.ink,
+                      fontSize: 15,
+                      fontWeight: selected || today ? FontWeight.bold : null,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              SizedBox(
+                height: 6,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (events > 0) const _Dot(InkColors.rose),
+                    if (events > 0 && tasks > 0) const SizedBox(width: 3),
+                    if (tasks > 0) const _Dot(InkColors.sage),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _toolbar(bool narrow) {
     final monday = mondayOf(_date);
     final sunday = moveDays(monday, 6);
@@ -243,21 +519,7 @@ class _CalendarPageState extends State<CalendarPage> {
         ],
       ),
     );
-    final arrows = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: 'Previous ${_view.name}',
-          onPressed: () => _move(-1),
-          icon: const Icon(Icons.chevron_left, size: 20),
-        ),
-        IconButton(
-          tooltip: 'Next ${_view.name}',
-          onPressed: () => _move(1),
-          icon: const Icon(Icons.chevron_right, size: 20),
-        ),
-      ],
-    );
+    final arrows = _arrows();
     final today = OutlinedButton(
       onPressed: () => _select(DateTime.now()),
       child: const Text('Today'),
@@ -323,8 +585,7 @@ class _CalendarPageState extends State<CalendarPage> {
       final compact = constraints.maxWidth < 640;
       final first = DateTime(_date.year, _date.month);
       final start = mondayOf(first);
-      final daysInMonth = DateTime(_date.year, _date.month + 1, 0).day;
-      final rows = ((first.weekday - 1 + daysInMonth) / 7).ceil();
+      final rows = _monthRows(first);
       return Column(
         children: [
           ColoredBox(
@@ -723,42 +984,93 @@ class _CalendarPageState extends State<CalendarPage> {
             ],
           ),
           Divider(height: 1, color: InkColors.line),
-          _TimeGrid(
-            key: ValueKey('${_view.name}-${columns.first}'),
-            dates: columns,
-            events: widget.store.events,
-            onEvent: (event) => _editEvent(event: event),
-            onCreate: (at) => _editEvent(at: at),
-          ),
+          _hourlySchedule(columns),
         ],
       );
     },
   );
 
-  Widget _agenda() {
-    final events = _eventsFor(_date);
-    final tasks = _tasksFor(_date);
+  Widget _hourlySchedule(List<DateTime> columns) => _TimeGrid(
+    key: ValueKey('${_view.name}-${columns.first}'),
+    dates: columns,
+    events: widget.store.events,
+    onEvent: (event) => _editEvent(event: event),
+    onCreate: (at) => _editEvent(at: at),
+  );
+
+  Iterable<Widget> _upcoming() sync* {
+    var shown = 0;
+    for (var i = 1; i <= 7 && shown < 3; i++) {
+      final day = moveDays(_date, i);
+      // Show a multi-day appointment only where it starts in this preview.
+      final events = _eventsFor(day)
+          .where((event) => DateUtils.isSameDay(day, event.start))
+          .toList();
+      final tasks = _tasksFor(day);
+      if (events.isEmpty && tasks.isEmpty) continue;
+      if (shown == 0) {
+        yield const SizedBox(height: 22);
+        yield Text('Coming up', style: titleStyle(21));
+      }
+      yield const SizedBox(height: 10);
+      yield _agendaPanel(day, events, tasks, preview: true);
+      shown++;
+    }
+  }
+
+  Widget _agenda() => _agendaPanel(_date, _eventsFor(_date), _tasksFor(_date));
+
+  Widget _agendaPanel(
+    DateTime day,
+    List<PlannerEvent> events,
+    List<PlannerTask> tasks, {
+    bool preview = false,
+  }) {
+    final phone = usePhoneLayout(context);
+    final dates = MaterialLocalizations.of(context);
+    final addTask = TextButton.icon(
+      onPressed: () => showTaskEditor(context, widget.store, date: day),
+      icon: const Icon(Icons.add_task, size: 18),
+      label: const Text('Add to-do'),
+    );
     return _Panel(
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: phone
+            ? const EdgeInsets.fromLTRB(14, 10, 14, 12)
+            : const EdgeInsets.all(18),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'DAILY AGENDA',
-              style: TextStyle(
-                fontSize: 10,
-                letterSpacing: 1.8,
-                fontWeight: FontWeight.bold,
-                color: InkColors.muted,
+            if (phone) ...[
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      dates.formatMediumDate(day),
+                      style: titleStyle(preview ? 18 : 21),
+                    ),
+                  ),
+                  if (!preview) addTask,
+                ],
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              MaterialLocalizations.of(context).formatFullDate(_date),
-              style: titleStyle(23),
-            ),
-            const SizedBox(height: 10),
+              if (!preview) const Divider(height: 1, color: InkColors.line),
+            ] else ...[
+              Text(
+                'DAILY AGENDA',
+                style: TextStyle(
+                  fontSize: 10,
+                  letterSpacing: 1.8,
+                  fontWeight: FontWeight.bold,
+                  color: InkColors.muted,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(dates.formatFullDate(day), style: titleStyle(23)),
+              const SizedBox(height: 10),
+            ],
             if (events.isEmpty && tasks.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 7),
@@ -794,6 +1106,9 @@ class _CalendarPageState extends State<CalendarPage> {
                 contentPadding: EdgeInsets.zero,
                 leading: Checkbox(
                   value: task.done,
+                  shape: phone && isAppleMobile(context)
+                      ? const CircleBorder()
+                      : null,
                   semanticLabel:
                       'Mark ${task.title} ${task.done ? "incomplete" : "complete"}',
                   onChanged: (checked) => widget.store.saveTask(
@@ -810,22 +1125,18 @@ class _CalendarPageState extends State<CalendarPage> {
                 trailing: const Icon(Icons.chevron_right, size: 18),
                 onTap: () => showTaskEditor(context, widget.store, task: task),
               ),
-            Wrap(
-              spacing: 6,
-              children: [
-                TextButton.icon(
-                  onPressed: () => _editEvent(),
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('Add event'),
-                ),
-                TextButton.icon(
-                  onPressed: () =>
-                      showTaskEditor(context, widget.store, date: _date),
-                  icon: const Icon(Icons.add_task, size: 16),
-                  label: const Text('Add to-do'),
-                ),
-              ],
-            ),
+            if (!phone)
+              Wrap(
+                spacing: 6,
+                children: [
+                  TextButton.icon(
+                    onPressed: () => _editEvent(),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Add event'),
+                  ),
+                  addTask,
+                ],
+              ),
           ],
         ),
       ),
@@ -1080,7 +1391,18 @@ class _CalendarSearch extends StatefulWidget {
 }
 
 class _CalendarSearchState extends State<_CalendarSearch> {
+  final _search = TextEditingController();
   String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _filter(String text) =>
+      setState(() => _query = text.trim().toLowerCase());
+
   @override
   Widget build(BuildContext context) {
     final entries =
@@ -1106,6 +1428,57 @@ class _CalendarSearchState extends State<_CalendarSearch> {
             )
             .toList()
           ..sort((a, b) => a.date.compareTo(b.date));
+    final results = entries.isEmpty
+        ? const Center(child: Text('No matching entries.'))
+        : ListView.builder(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            itemCount: entries.length,
+            itemBuilder: (context, i) {
+              final entry = entries[i];
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  entry.task ? Icons.check_box_outlined : Icons.event_outlined,
+                ),
+                title: Text(
+                  entry.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  MaterialLocalizations.of(context).formatFullDate(entry.date),
+                ),
+                onTap: () => Navigator.pop(context, entry.date),
+              );
+            },
+          );
+    if (usePhoneLayout(context)) {
+      return Scaffold(
+        appBar: AppBar(
+          leading: const CloseButton(),
+          titleSpacing: 0,
+          toolbarHeight: 72,
+          title: Padding(
+            padding: const EdgeInsets.only(right: 18),
+            child: MobileSearchField(
+              controller: _search,
+              hint: 'Search calendar',
+              autofocus: true,
+              onChanged: _filter,
+              onClear: () {
+                _search.clear();
+                _filter('');
+              },
+            ),
+          ),
+        ),
+        body: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.symmetric(horizontal: 18),
+          child: results,
+        ),
+      );
+    }
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       title: Text('Search calendar', style: titleStyle(26)),
@@ -1115,44 +1488,17 @@ class _CalendarSearchState extends State<_CalendarSearch> {
         child: Column(
           children: [
             TextField(
+              controller: _search,
               autofocus: true,
               textInputAction: TextInputAction.search,
-              onChanged: (text) =>
-                  setState(() => _query = text.trim().toLowerCase()),
+              onChanged: _filter,
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
                 labelText: 'Find an event or dated to-do',
               ),
             ),
             const SizedBox(height: 6),
-            Expanded(
-              child: entries.isEmpty
-                  ? const Center(child: Text('No matching entries.'))
-                  : ListView.builder(
-                      itemCount: entries.length,
-                      itemBuilder: (context, i) {
-                        final entry = entries[i];
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            entry.task
-                                ? Icons.check_box_outlined
-                                : Icons.event_outlined,
-                          ),
-                          title: Text(
-                            entry.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            MaterialLocalizations.of(context)
-                                .formatFullDate(entry.date),
-                          ),
-                          onTap: () => Navigator.pop(context, entry.date),
-                        );
-                      },
-                    ),
-            ),
+            Expanded(child: results),
           ],
         ),
       ),
@@ -1181,6 +1527,8 @@ class _EventEditor extends StatefulWidget {
 
 class _EventEditorState extends State<_EventEditor> {
   late final TextEditingController _title, _description;
+  final _titleFocus = FocusNode();
+  final _dateErrorKey = GlobalKey();
   late DateTime _startDate, _endDate;
   late TimeOfDay _startTime, _endTime;
   late bool _allDay;
@@ -1188,6 +1536,7 @@ class _EventEditorState extends State<_EventEditor> {
   DateTime? _repeatUntil;
   bool get _editingSeries =>
       widget.event != null && widget.event!.repeat != EventRepeat.none;
+  String get _deleteLabel => _editingSeries ? 'Delete series' : 'Delete event';
   String? _titleError, _dateError;
   @override
   void initState() {
@@ -1213,6 +1562,7 @@ class _EventEditorState extends State<_EventEditor> {
   @override
   void dispose() {
     _title.dispose();
+    _titleFocus.dispose();
     _description.dispose();
     super.dispose();
   }
@@ -1225,7 +1575,7 @@ class _EventEditorState extends State<_EventEditor> {
       _allDay ? moveDays(_endDate, 1) : _combine(_endDate, _endTime);
 
   Future<void> _pickDate(bool start) async {
-    final day = await showDatePicker(
+    final day = await showPlannerDatePicker(
       context: context,
       initialDate: start ? _startDate : _endDate,
       firstDate: DateTime(1),
@@ -1234,11 +1584,7 @@ class _EventEditorState extends State<_EventEditor> {
     if (day == null || !mounted) return;
     setState(() {
       if (start) {
-        final span = DateTime.utc(_endDate.year, _endDate.month, _endDate.day)
-            .difference(
-              DateTime.utc(_startDate.year, _startDate.month, _startDate.day),
-            )
-            .inDays;
+        final span = civilDayDistance(_startDate, _endDate);
         _startDate = day;
         _endDate = moveDays(day, math.max(span, 0));
       } else {
@@ -1249,7 +1595,7 @@ class _EventEditorState extends State<_EventEditor> {
   }
 
   Future<void> _pickTime(bool start) async {
-    final time = await showTimePicker(
+    final time = await showPlannerTimePicker(
       context: context,
       initialTime: start ? _startTime : _endTime,
     );
@@ -1289,7 +1635,18 @@ class _EventEditorState extends State<_EventEditor> {
         _dateError = 'The series end date must be on or after the first day.';
       }
     });
-    if (_titleError != null || _dateError != null) return;
+    if (_titleError != null) {
+      _titleFocus.requestFocus();
+      return;
+    }
+    if (_dateError != null) {
+      FocusScope.of(context).unfocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final error = _dateErrorKey.currentContext;
+        if (error != null) Scrollable.ensureVisible(error, alignment: .5);
+      });
+      return;
+    }
     final event = PlannerEvent(
       id: widget.event?.id ?? newId(),
       title: title,
@@ -1307,28 +1664,16 @@ class _EventEditorState extends State<_EventEditor> {
   Future<void> _delete() async {
     final event = widget.event;
     if (event == null) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(_editingSeries ? 'Delete entire series?' : 'Delete event?'),
-        content: Text(
-          _editingSeries
-              ? 'Remove every occurrence of “${event.title}”, including past dates?'
-              : 'Remove “${event.title}” from your calendar?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep event'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(_editingSeries ? 'Delete series' : 'Delete event'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmPlannerAction(
+      context,
+      title: _editingSeries ? 'Delete entire series?' : 'Delete event?',
+      message: _editingSeries
+          ? 'Remove every occurrence of “${event.title}”, including past dates?'
+          : 'Remove “${event.title}” from your calendar?',
+      confirm: _deleteLabel,
+      cancel: 'Keep event',
     );
-    if (mounted && confirmed == true) {
+    if (mounted && confirmed) {
       widget.store.deleteEvent(event.id);
       Navigator.pop(context);
     }
@@ -1338,28 +1683,74 @@ class _EventEditorState extends State<_EventEditor> {
     final date = start ? _startDate : _endDate;
     final time = start ? _startTime : _endTime;
     final loc = MaterialLocalizations.of(context);
+    final label = start ? 'Starts' : (_allDay ? 'Last day' : 'Ends');
+    if (isAppleMobile(context)) {
+      Widget picker(String action, String value, VoidCallback onPressed) =>
+          Tooltip(
+            message: action,
+            child: ios.CupertinoButton(
+              onPressed: onPressed,
+              color: InkColors.pale,
+              foregroundColor: InkColors.plum,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Text(
+                value,
+                style: const TextStyle(fontFamily: 'DM Sans', fontSize: 16),
+              ),
+            ),
+          );
+      return Row(
+        children: [
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                picker(
+                  start ? 'Start date' : 'End date',
+                  loc.formatShortDate(date),
+                  () => _pickDate(start),
+                ),
+                if (!_allDay)
+                  picker(
+                    start ? 'Start time' : 'End time',
+                    time.format(context),
+                    () => _pickTime(start),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          start ? 'Starts' : (_allDay ? 'Last day' : 'Ends'),
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
+        Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
         Wrap(
           spacing: 8,
           runSpacing: 4,
           children: [
-            OutlinedButton.icon(
-              onPressed: () => _pickDate(start),
-              icon: const Icon(Icons.calendar_today_outlined, size: 15),
-              label: Text(loc.formatCompactDate(date)),
+            Tooltip(
+              message: start ? 'Start date' : 'End date',
+              child: OutlinedButton.icon(
+                onPressed: () => _pickDate(start),
+                icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                label: Text(loc.formatCompactDate(date)),
+              ),
             ),
             if (!_allDay)
-              OutlinedButton.icon(
-                onPressed: () => _pickTime(start),
-                icon: const Icon(Icons.schedule, size: 15),
-                label: Text(time.format(context)),
+              Tooltip(
+                message: start ? 'Start time' : 'End time',
+                child: OutlinedButton.icon(
+                  onPressed: () => _pickTime(start),
+                  icon: const Icon(Icons.schedule, size: 16),
+                  label: Text(time.format(context)),
+                ),
               ),
           ],
         ),
@@ -1369,7 +1760,7 @@ class _EventEditorState extends State<_EventEditor> {
 
   Future<void> _chooseSeriesEnd() async {
     final current = _repeatUntil;
-    final date = await showDatePicker(
+    final date = await showPlannerDatePicker(
       context: context,
       helpText: 'Last repeat date',
       firstDate: _startDate,
@@ -1386,34 +1777,79 @@ class _EventEditorState extends State<_EventEditor> {
     }
   }
 
+  static const _frequencies = {
+    EventRepeat.none: 'Does not repeat',
+    EventRepeat.daily: 'Daily',
+    EventRepeat.weekly: 'Weekly',
+    EventRepeat.monthly: 'Monthly',
+  };
+
+  void _setRepeat(EventRepeat? repeat) {
+    if (repeat == null || !mounted) return;
+    setState(() {
+      _repeat = repeat;
+      _dateError = null;
+    });
+  }
+
+  Future<void> _chooseRepeat() async {
+    FocusScope.of(context).unfocus();
+    _setRepeat(
+      await ios.showCupertinoModalPopup<EventRepeat>(
+        context: context,
+        builder: (context) => ios.CupertinoActionSheet(
+          title: const Text('Repeat'),
+          actions: [
+            for (final entry in _frequencies.entries)
+              ios.CupertinoActionSheetAction(
+                isDefaultAction: entry.key == _repeat,
+                onPressed: () => Navigator.pop(context, entry.key),
+                child: Text(entry.value),
+              ),
+          ],
+          cancelButton: ios.CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _repeatFields() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      DropdownButtonFormField<EventRepeat>(
-        initialValue: _repeat,
-        isExpanded: true,
-        decoration: const InputDecoration(
-          labelText: 'Repeat',
-          prefixIcon: Icon(Icons.repeat, size: 18),
-        ),
-        items: const [
-          DropdownMenuItem(
-            value: EventRepeat.none,
-            child: Text('Does not repeat'),
+      if (isAppleMobile(context))
+        ios.CupertinoButton(
+          onPressed: _chooseRepeat,
+          padding: EdgeInsets.zero,
+          foregroundColor: InkColors.plum,
+          child: Row(
+            children: [
+              const Text('Repeat', style: TextStyle(color: InkColors.ink)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(_frequencies[_repeat]!, textAlign: TextAlign.end),
+              ),
+              const SizedBox(width: 6),
+              const Icon(ios.CupertinoIcons.chevron_down, size: 16),
+            ],
           ),
-          DropdownMenuItem(value: EventRepeat.daily, child: Text('Daily')),
-          DropdownMenuItem(value: EventRepeat.weekly, child: Text('Weekly')),
-          DropdownMenuItem(value: EventRepeat.monthly, child: Text('Monthly')),
-        ],
-        onChanged: (repeat) {
-          if (repeat != null) {
-            setState(() {
-              _repeat = repeat;
-              _dateError = null;
-            });
-          }
-        },
-      ),
+        )
+      else
+        DropdownButtonFormField<EventRepeat>(
+          initialValue: _repeat,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Repeat',
+            prefixIcon: Icon(Icons.repeat, size: 18),
+          ),
+          items: [
+            for (final entry in _frequencies.entries)
+              DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+          ],
+          onChanged: _setRepeat,
+        ),
       if (_repeat != EventRepeat.none) ...[
         const SizedBox(height: 4),
         if (_repeat == EventRepeat.monthly)
@@ -1452,110 +1888,109 @@ class _EventEditorState extends State<_EventEditor> {
   );
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
-    title: Text(
-      widget.event == null
-          ? 'Add event'
-          : _editingSeries
-          ? 'Edit series'
-          : 'Edit event',
-      style: titleStyle(27),
-    ),
-    content: SizedBox(
-      width: 420,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_editingSeries)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                'Changes apply to every occurrence, including past dates.',
-                style: TextStyle(color: InkColors.muted),
-              ),
+  Widget build(BuildContext context) => PlannerEditor(
+    title: widget.event == null
+        ? 'Add event'
+        : _editingSeries
+        ? 'Edit series'
+        : 'Edit event',
+    width: 420,
+    submit: _repeat != EventRepeat.none || _editingSeries
+        ? 'Save series'
+        : 'Save event',
+    onSubmit: _save,
+    destructive: widget.event == null
+        ? null
+        : usePhoneLayout(context)
+        ? TextButton.icon(
+            onPressed: _delete,
+            icon: const Icon(Icons.delete_outline),
+            label: Text(_deleteLabel),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
             ),
-          PlannerTextField(
-            controller: _title,
-            autofocus: widget.event == null,
-            decoration: InputDecoration(
-              labelText: 'Event title',
-              errorText: _titleError,
+          )
+        : IconButton(
+            onPressed: _delete,
+            tooltip: _deleteLabel,
+            icon: Icon(
+              Icons.delete_outline,
+              color: Theme.of(context).colorScheme.error,
             ),
-            onChanged: (_) {
-              if (_titleError != null) setState(() => _titleError = null);
-            },
           ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('All day'),
-            value: _allDay,
-            onChanged: (value) => setState(() {
-              if (value &&
-                  _endTime.hour == 0 &&
-                  _endTime.minute == 0 &&
-                  _endDate.isAfter(_startDate)) {
-                _endDate = moveDays(_endDate, -1);
-              }
-              _allDay = value;
-              if (!value && !_end.isAfter(_start)) {
-                final end = _start.add(const Duration(hours: 1));
-                _endDate = calendarDay(end);
-                _endTime = TimeOfDay.fromDateTime(end);
-              }
-              _dateError = null;
-            }),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_editingSeries)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              'Changes apply to every occurrence, including past dates.',
+              style: TextStyle(color: InkColors.muted),
+            ),
           ),
-          _dateRow(true),
-          const SizedBox(height: 8),
-          _dateRow(false),
-          const SizedBox(height: 14),
-          _repeatFields(),
-          if (_dateError != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
+        PlannerTextField(
+          controller: _title,
+          focusNode: _titleFocus,
+          autofocus: widget.event == null,
+          textInputAction: TextInputAction.done,
+          decoration: InputDecoration(
+            labelText: 'Event title',
+            errorText: _titleError,
+          ),
+          onChanged: (_) {
+            if (_titleError != null) setState(() => _titleError = null);
+          },
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('All day'),
+          value: _allDay,
+          onChanged: (value) => setState(() {
+            if (value &&
+                _endTime.hour == 0 &&
+                _endTime.minute == 0 &&
+                _endDate.isAfter(_startDate)) {
+              _endDate = moveDays(_endDate, -1);
+            }
+            _allDay = value;
+            if (!value && !_end.isAfter(_start)) {
+              final end = _start.add(const Duration(hours: 1));
+              _endDate = calendarDay(end);
+              _endTime = TimeOfDay.fromDateTime(end);
+            }
+            _dateError = null;
+          }),
+        ),
+        _dateRow(true),
+        const SizedBox(height: 8),
+        _dateRow(false),
+        const SizedBox(height: 14),
+        _repeatFields(),
+        if (_dateError != null)
+          Padding(
+            key: _dateErrorKey,
+            padding: const EdgeInsets.only(top: 6),
+            child: Semantics(
+              liveRegion: true,
               child: Text(
                 _dateError!,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-          const SizedBox(height: 14),
-          PlannerTextField(
-            controller: _description,
-            minLines: 2,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Description',
-              alignLabelWithHint: true,
-            ),
           ),
-        ],
-      ),
+        const SizedBox(height: 14),
+        PlannerTextField(
+          controller: _description,
+          minLines: 2,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            labelText: 'Description',
+            alignLabelWithHint: true,
+          ),
+        ),
+      ],
     ),
-    actions: [
-      if (widget.event != null)
-        IconButton(
-          onPressed: _delete,
-          tooltip: _editingSeries ? 'Delete series' : 'Delete event',
-          icon: Icon(
-            Icons.delete_outline,
-            color: Theme.of(context).colorScheme.error,
-          ),
-        ),
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: _save,
-        child: Text(
-          _repeat != EventRepeat.none || _editingSeries
-              ? 'Save series'
-              : 'Save event',
-        ),
-      ),
-    ],
   );
 }

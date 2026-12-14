@@ -1,4 +1,5 @@
 import 'package:everafter/features/budget_page.dart';
+import 'package:everafter/mobile.dart';
 import 'package:everafter/planner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,7 +55,7 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 }
 
 Finder get _fields => find.descendant(
-  of: find.byType(AlertDialog).last,
+  of: find.byType(PlannerEditor).last,
   matching: find.byType(EditableText),
 );
 
@@ -180,7 +181,7 @@ void main() {
       await removePlated();
       await _tap(tester, find.text('Remove quote').last);
       expect(find.text('Plated'), findsNothing);
-      await _tap(tester, find.text('Cancel'));
+      await _tap(tester, find.byTooltip('Cancel'));
       expect(line.value, same(original));
       await _tap(tester, find.text('Open options'));
       await removePlated();

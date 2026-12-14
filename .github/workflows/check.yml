@@ -76,7 +76,7 @@ jobs:
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
       - name: Install Android platform and NDK
         if: matrix.target == 'Android'
         run: |
@@ -120,6 +120,10 @@ jobs:
           api-level: 36
           arch: x86_64
           script: flutter test --no-pub integration_test/planner_test.dart -d emulator-5554
+      - name: Verify the Android release APK
+        if: matrix.target == 'Android'
+        # Refresh the plugin registry to exclude development-only plugins.
+        run: flutter build apk --release
       - name: Exercise the compiled web app in Chrome
         if: matrix.target == 'Web'
         run: |

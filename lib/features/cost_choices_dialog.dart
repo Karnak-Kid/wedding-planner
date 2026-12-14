@@ -5,8 +5,9 @@ Future<CostItem?> showCostChoicesDialog(
   PlannerStore store,
   CostItem item,
   int guests,
-) => showDialog<CostItem>(
+) => showPlannerEditor<CostItem>(
   context: context,
+  barrierDismissible: true,
   builder: (_) => _CostChoicesDialog(store: store, item: item, guests: guests),
 );
 
@@ -49,8 +50,9 @@ class _CostChoicesDialogState extends State<_CostChoicesDialog> {
   }
 
   Future<void> _edit([CostChoice? old]) async {
-    final updated = await showDialog<CostChoice>(
+    final updated = await showPlannerEditor<CostChoice>(
       context: context,
+      barrierDismissible: true,
       builder: (_) => _QuoteEditor(
         original: old,
         entry: _MoneyEntry(widget.store, old?.amount),
@@ -73,29 +75,15 @@ class _CostChoicesDialogState extends State<_CostChoicesDialog> {
     if (_choices.length == 1) return;
     final fallback = _choices.firstWhere((q) => q.id != quote.id);
     final isSelected = quote.id == _selected;
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: const Text('Remove quote?'),
-        content: Text(
-          isSelected
-              ? 'Remove “${quote.name}” from the list? “${fallback.name}” will be selected in its place. Changes apply when you save the options.'
-              : 'Remove “${quote.name}” from the list? Changes apply when you save the options.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Remove quote'),
-          ),
-        ],
-      ),
+    final accepted = await confirmPlannerAction(
+      context,
+      title: 'Remove quote?',
+      message: isSelected
+          ? 'Remove “${quote.name}” from the list? “${fallback.name}” will be selected in its place. Changes apply when you save the options.'
+          : 'Remove “${quote.name}” from the list? Changes apply when you save the options.',
+      confirm: 'Remove quote',
     );
-    if (accepted != true || !mounted) return;
+    if (!accepted || !mounted) return;
     setState(() {
       _choices.removeWhere((q) => q.id == quote.id);
       if (isSelected) _selected = fallback.id;
@@ -173,9 +161,17 @@ class _CostChoicesDialogState extends State<_CostChoicesDialog> {
                 ),
               ),
             ),
-            PopupMenuButton<String>(
-              tooltip: 'Manage ${quote.name}',
-              icon: const Icon(Icons.more_horiz, color: InkColors.muted),
+            _BudgetMenu(
+              name: quote.name,
+              actions: [
+                const _BudgetAction('edit', 'Edit quote'),
+                _BudgetAction(
+                  'remove',
+                  'Remove quote',
+                  enabled: _choices.length > 1,
+                  destructive: true,
+                ),
+              ],
               onSelected: (action) {
                 if (action == 'edit') {
                   _edit(quote);
@@ -183,14 +179,6 @@ class _CostChoicesDialogState extends State<_CostChoicesDialog> {
                   _remove(quote);
                 }
               },
-              itemBuilder: (_) => [
-                const PopupMenuItem(value: 'edit', child: Text('Edit quote')),
-                PopupMenuItem(
-                  value: 'remove',
-                  enabled: _choices.length > 1,
-                  child: const Text('Remove quote'),
-                ),
-              ],
             ),
           ],
         ),
@@ -199,54 +187,45 @@ class _CostChoicesDialogState extends State<_CostChoicesDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-    title: Text('Quote options', style: titleStyle(27)),
-    content: SizedBox(
-      width: 445,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            widget.item.name,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              color: InkColors.ink,
-            ),
+  Widget build(BuildContext context) => PlannerEditor(
+    title: 'Quote options',
+    width: 445,
+    submit: 'Save options',
+    onSubmit: _save,
+    content: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          widget.item.name,
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            color: InkColors.ink,
           ),
-          const SizedBox(height: 3),
-          const Text(
-            'Only the selected quote counts toward your budget.',
-            style: TextStyle(color: InkColors.muted),
+        ),
+        const SizedBox(height: 3),
+        const Text(
+          'Only the selected quote counts toward your budget.',
+          style: TextStyle(color: InkColors.muted),
+        ),
+        const SizedBox(height: 10),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: OutlinedButton.icon(
+            onPressed: () => _edit(),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add quote'),
           ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: OutlinedButton.icon(
-              onPressed: () => _edit(),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add quote'),
-            ),
-          ),
-          RadioGroup<String>(
-            groupValue: _selected,
-            onChanged: (value) {
-              if (value != null) setState(() => _selected = value);
-            },
-            child: Column(children: [for (final q in _choices) _row(q)]),
-          ),
-        ],
-      ),
+        ),
+        RadioGroup<String>(
+          groupValue: _selected,
+          onChanged: (value) {
+            if (value != null) setState(() => _selected = value);
+          },
+          child: Column(children: [for (final q in _choices) _row(q)]),
+        ),
+      ],
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _save, child: const Text('Save options')),
-    ],
   );
 }
 
@@ -315,17 +294,9 @@ class _QuoteEditorState extends State<_QuoteEditor> {
           errorText: _nameError,
         ),
       ),
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, label: Text('Fixed cost')),
-            ButtonSegment(value: true, label: Text('Per guest')),
-          ],
-          selected: {_perGuest},
-          onSelectionChanged: (selection) =>
-              setState(() => _perGuest = selection.single),
-        ),
+      _PricingMode(
+        perGuest: _perGuest,
+        onChanged: (value) => setState(() => _perGuest = value),
       ),
       TextField(
         controller: _amount,

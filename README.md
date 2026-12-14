@@ -8,8 +8,8 @@ Everafter is a Flutter and Dart wedding planner for Windows, macOS, Linux, web, 
 
 1. Open **Budget**. Select a venue card to see its projected total, cost per guest, and itemized estimate. The three starter options have labeled example prices.
 2. Use **Add option** for a new scenario or duplicate an existing option through its menu. Edit the guest count to recalculate all per-guest items. Fixed costs stay the same.
-3. Use **Add item** for a venue fee, catering quote, tax amount, service fee, or another expense. The total includes only the items you enter. Click the underlined budget amount to set a target.
-4. Open **Calendar** for month, week, and day views. Create timed or all-day events, including events spanning several days. Search, jump to a date, or click a time slot in a day or week. On a desktop month grid, drag a one-off event or dated to-do to reschedule it. Undo is available after a move.
+3. Use **Add item** for a venue fee, catering quote, tax amount, service fee, or another expense. The total includes only the items you enter. Select the budget target to edit it.
+4. Open **Calendar** for month, week, and day views. Create timed or all-day events, including events spanning several days. Search, jump to a date, or choose a time slot in the day view. On a desktop month grid, drag a one-off event or dated to-do to reschedule it. Undo is available after a move.
 5. In **To-dos**, set a due date to show a task on the calendar. Its details and completion state are shared between both views. An undated task stays in the task list.
 6. Use **Notes** for vendor conversations and ideas. Search titles and note text. In notes and other writing fields, a wavy underline marks a possible misspelling. Right-click the word, or touch and hold it on a phone, to see suggested spellings. Choosing one replaces that occurrence. You can keep typing and leave any word as written. Spelling checks run locally in English.
 7. Open **Planner settings** to name the wedding and add its date to the calendar. **Start a blank plan** removes the examples after confirmation.
@@ -59,7 +59,19 @@ Switching currencies preserves the prices you already entered. The picker shows 
 
 Events can repeat daily, weekly, or monthly, with an optional last date. Series edits and deletion apply to the whole series. A monthly event on the 31st skips months without a 31st.
 
-Phone-sized layouts use bottom navigation, compact comparison cards, and a calendar agenda beneath the month grid. Wider layouts use a sidebar and side-by-side venue cards.
+### Planning on iPhone and Android
+
+Switch tools with the bottom tabs. Each tool remembers your place. Tap the active tab again to scroll to the top. On Android, Back closes an editor first and returns to Budget from another tab. On iPhone, use Cancel or Close to leave an editor.
+
+- **Budget** shows the projected total, spending progress and remaining budget. Swipe through venue cards to compare prices. Tap a card to select it and show its costs, or use the options menu to jump to another venue.
+- **Calendar** opens to this week. Pick a date to see the agenda, swipe to move between weeks, or choose Month or Day. Tap the date heading to jump further ahead.
+- **To-dos** lets you switch between open, completed and all tasks. **Notes** searches both titles and text.
+- **Guests** lets you switch between sides and filter by likely attendance. Open the three-dot menu for CSV import, export and file format help.
+- Tap the **settings gear** to edit wedding details, export a plan file or review a backup before replacing your plan.
+
+[Mobile review and test coverage](docs/mobile-review.md) · [Budget on iPhone](docs/images/budget-ios.png) · [Calendar on Android](docs/images/calendar-android.png)
+
+Wide tablet and desktop windows keep the sidebar and side-by-side venue cards.
 
 ## Get running
 
@@ -108,7 +120,7 @@ dart tool/serve.dart 8765
 | Windows x64 | `flutter build windows --release` | Build on Windows with Visual Studio C++ tooling. Distribute the entire Release directory. |
 | macOS | `flutter build macos --release` | Targets macOS 12 and later. Use Xcode for signing and notarization before distribution. |
 | Linux | `flutter build linux --release` | Build on Linux with GTK 3 development headers, clang, CMake, Ninja, and pkg-config. |
-| Android | `flutter build apk --debug` | Use JDK 17, Android SDK 36 and NDK 28.2.13676358. The APK is under `build/app/outputs/flutter-apk`. Configure your own release signing for distribution. |
+| Android | `flutter build apk --release` | Use JDK 21, Android SDK 36 and NDK 28.2.13676358. The APK in `build/app/outputs/flutter-apk` uses the debug signing key for local testing. Configure release signing before distribution. |
 | iOS | `flutter build ios --release --no-codesign` | Targets iOS 15 and later. Compile on macOS with Xcode. Configure signing before device or App Store distribution. |
 
 The [CI workflow](.github/workflows/check.yml) builds all six targets, runs the native planner test on the desktop runners and mobile simulators or emulators, and checks the web build in Chrome. It does not publish releases.
@@ -132,13 +144,13 @@ flutter analyze --no-pub
 flutter test --no-pub
 ```
 
-Run `flutter test --no-pub integration_test/planner_test.dart -d macos` to check native startup, all five tools, and reopening the saved plan. Substitute `windows`, `linux`, or the ID of a disposable simulator or emulator on its host. Use a test device without personal data because Flutter can uninstall the mobile app after the test.
+Run `flutter test --no-pub integration_test/planner_test.dart -d macos` to check native startup, all five tools, reopening the saved plan and editing a note in a separate in-memory plan. Substitute `windows`, `linux`, or the ID of a disposable simulator or emulator on its host. Use a test device without personal data because Flutter can uninstall the mobile app after the test.
 
 After building the web release, run `node tool/check_web_guests.mjs` to verify guest entry, headcounts, CSV downloads and imports. Run `node tool/check_web_guest_reorder.mjs` to check mouse and touch dragging, exported order, and the order after reopening the planner. Run `node tool/check_web_spelling.mjs` for right-click corrections. These checks use temporary Chrome profiles and sample plans. Set `CHROME_EXECUTABLE` if Chrome is installed in a custom location.
 
 Run `node tool/check_web_plan_files.mjs` to check whole-plan file sharing. Add `--upgrade-from=<previous-web-release-directory>` to check the same saved plan before and after updating the site.
 
-The tests cover fixed and per-guest totals, estimate editing, duplication and deletion, backup round trips and invalid imports, storage errors, calendar navigation and overlap, recurring events, task completion, note editing and search, spelling suggestions, and phone and desktop navigation. Currency tests cover searching and starring currencies, screen reader selection, exchange rates, reopening a plan, and preserving original amounts when editing a converted estimate.
+Phone tests include rotation, keyboard insets, enlarged text, tab selection, accessibility labels, picker cancellation and recovery from failed writes. The tests also cover fixed and per-guest totals, estimate editing, duplication and deletion, backup round trips and invalid imports, storage errors, calendar navigation and overlap, recurring events, task completion, note editing and search, spelling suggestions, and phone and desktop navigation. Currency tests cover searching and starring currencies, screen reader selection, exchange rates, reopening a plan, and preserving original amounts when editing a converted estimate.
 
 ## Assets and source
 

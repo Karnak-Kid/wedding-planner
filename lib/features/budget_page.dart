@@ -1,15 +1,18 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cupertino_ui/cupertino_ui.dart' as cupertino;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../design.dart';
+import '../mobile.dart';
 import '../planner.dart';
 import '../venue_photo_import.dart';
 import 'budget_art.dart';
 import 'currency_picker.dart';
 
+part 'budget_phone.dart';
 part 'cost_choice_button.dart';
 part 'cost_choices_dialog.dart';
 
@@ -37,26 +40,14 @@ class _BudgetPageState extends State<BudgetPage> {
     try {
       String? encoded;
       if (remove) {
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Remove venue photo?'),
-            content: Text(
+        final confirmed = await confirmPlannerAction(
+          context,
+          title: 'Remove venue photo?',
+          message:
               'The illustration for ${option.name} will return. Your original image file will stay on your device.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Remove photo'),
-              ),
-            ],
-          ),
+          confirm: 'Remove photo',
         );
-        if (confirmed != true || !mounted) return;
+        if (!confirmed || !mounted) return;
       }
       setState(() => _changingPhotos.add(id));
       if (!remove) {
@@ -94,8 +85,9 @@ class _BudgetPageState extends State<BudgetPage> {
     BuildContext context, [
     BudgetOption? original,
   ]) async {
-    final result = await showDialog<BudgetOption>(
+    final result = await showPlannerEditor<BudgetOption>(
       context: context,
+      barrierDismissible: true,
       builder: (_) => _OptionEditor(
         original: original,
         guests: store.selectedOption?.guests ?? 100,
@@ -123,8 +115,9 @@ class _BudgetPageState extends State<BudgetPage> {
     BudgetOption option, [
     CostItem? item,
   ]) async {
-    final edited = await showDialog<CostItem>(
+    final edited = await showPlannerEditor<CostItem>(
       context: context,
+      barrierDismissible: true,
       builder: (_) =>
           _ItemEditor(original: item, entry: _MoneyEntry(store, item?.amount)),
     );
@@ -201,8 +194,9 @@ class _BudgetPageState extends State<BudgetPage> {
   }
 
   Future<void> _setBudget(BuildContext context) async {
-    final result = await showDialog<double>(
+    final result = await showPlannerEditor<double>(
       context: context,
+      barrierDismissible: true,
       builder: (_) => _BudgetEditor(entry: _MoneyEntry(store, store.budget)),
     );
     if (mounted && result != null && result != store.budget) {
@@ -262,19 +256,88 @@ class _BudgetPageState extends State<BudgetPage> {
     }
   }
 
+  _OptionCard _card(BuildContext context, BudgetOption venue, bool compact) =>
+      _OptionCard(
+        option: venue,
+        compact: compact,
+        active: venue.id == store.selectedOptionId,
+        total: store.money(venue.total),
+        changingPhoto: _changingPhotos.contains(venue.id),
+        onSelect: () => store.selectOption(venue.id),
+        onMenu: (action) => _optionAction(context, venue, action),
+      );
+
+  _Breakdown _breakdown(BuildContext context, BudgetOption option) =>
+      _Breakdown(
+        option: option,
+        store: store,
+        onAdd: () => _editItem(context, option),
+        onEdit: (item) => _editItem(context, option, item),
+        onManageQuotes: (item) => _manageQuotes(context, option, item),
+        onChooseQuote: (item, id) => _chooseQuote(option, item, id),
+        onDelete: (item) => _deleteItem(context, option, item),
+      );
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: store,
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) {
         final outer = constraints.maxWidth;
-        final inset = outer < 520
+        final phone = usePhoneLayout(context);
+        final inset = phone || outer < 520
             ? 18.0
             : outer < 875
             ? 26.0
             : 40.0;
         final wide = outer - 2 * inset;
         final option = store.selectedOption;
+        final summary = _Summary(
+          store: store,
+          option: option,
+          onEdit: () => _setBudget(context),
+        );
+        final empty = _EmptyBlock(
+          icon: Icons.villa_outlined,
+          title: 'Plan your first option',
+          description: 'Give your idea a name and guest count, then add the costs you want to compare.',
+          action: 'Add option',
+          onPressed: () => _editOption(context),
+        );
+        if (phone) {
+          return SingleChildScrollView(
+            key: const PageStorageKey('budget-page'),
+            primary: true,
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                MobilePageHeading(
+                  title: 'Wedding budget',
+                  action: 'Add option',
+                  onPressed: () => _editOption(context),
+                ),
+                const SizedBox(height: 14),
+                summary,
+                if (option == null) ...[
+                  const SizedBox(height: 18),
+                  empty,
+                ] else ...[
+                  const SizedBox(height: 8),
+                  _OptionStrip(
+                    width: wide,
+                    options: store.options,
+                    selected: option.id,
+                    onSelect: store.selectOption,
+                    card: (venue) => _card(context, venue, true),
+                  ),
+                  const SizedBox(height: 10),
+                  _breakdown(context, option),
+                ],
+              ],
+            ),
+          );
+        }
         final actions = Wrap(
           spacing: 10,
           runSpacing: 8,
@@ -327,11 +390,7 @@ class _BudgetPageState extends State<BudgetPage> {
                     actions,
                   ],
                   const SizedBox(height: 24),
-                  _Summary(
-                    store: store,
-                    option: option,
-                    onEdit: () => _setBudget(context),
-                  ),
+                  summary,
                   const SizedBox(height: 28),
                   Row(
                     children: [
@@ -363,13 +422,7 @@ class _BudgetPageState extends State<BudgetPage> {
                   ),
                   const SizedBox(height: 14),
                   if (store.options.isEmpty)
-                    _EmptyBlock(
-                      icon: Icons.villa_outlined,
-                      title: 'Plan your first option',
-                      description: 'Give your idea a name and guest count, then add the costs you want to compare.',
-                      action: 'Add option',
-                      onPressed: () => _editOption(context),
-                    )
+                    empty
                   else
                     LayoutBuilder(
                       builder: (context, box) {
@@ -388,18 +441,7 @@ class _BudgetPageState extends State<BudgetPage> {
                               SizedBox(
                                 key: ValueKey(venue.id),
                                 width: cardWidth,
-                                child: _OptionCard(
-                                  option: venue,
-                                  compact: columns == 1,
-                                  active: venue.id == option?.id,
-                                  total: store.money(venue.total),
-                                  changingPhoto: _changingPhotos.contains(
-                                    venue.id,
-                                  ),
-                                  onSelect: () => store.selectOption(venue.id),
-                                  onMenu: (action) =>
-                                      _optionAction(context, venue, action),
-                                ),
+                                child: _card(context, venue, columns == 1),
                               ),
                           ],
                         );
@@ -407,17 +449,7 @@ class _BudgetPageState extends State<BudgetPage> {
                     ),
                   if (option != null) ...[
                     const SizedBox(height: 28),
-                    _Breakdown(
-                      option: option,
-                      store: store,
-                      onAdd: () => _editItem(context, option),
-                      onEdit: (item) => _editItem(context, option, item),
-                      onManageQuotes: (item) =>
-                          _manageQuotes(context, option, item),
-                      onChooseQuote: (item, id) =>
-                          _chooseQuote(option, item, id),
-                      onDelete: (item) => _deleteItem(context, option, item),
-                    ),
+                    _breakdown(context, option),
                   ],
                 ],
               ),
@@ -517,6 +549,16 @@ class _Summary extends StatelessWidget {
             ),
             LayoutBuilder(
               builder: (context, box) {
+                if (usePhoneLayout(context)) {
+                  return _PhoneTotals(
+                    store: store,
+                    option: option,
+                    onEdit: onEdit,
+                    compact:
+                        box.maxWidth <
+                        MediaQuery.textScalerOf(context).scale(13) * 24,
+                  );
+                }
                 final large = box.maxWidth >= 645;
                 final mainMetric = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -703,6 +745,7 @@ class _OptionCard extends StatelessWidget {
   final ValueChanged<String> onMenu;
   @override
   Widget build(BuildContext context) {
+    final phone = usePhoneLayout(context);
     final art = CustomPaint(
       painter: VenueIllustration(switch (option.id) {
         'glass' => 0,
@@ -724,28 +767,25 @@ class _OptionCard extends StatelessWidget {
       busy: changingPhoto,
       onPressed: () => onMenu('photo'),
     );
-    final menu = PopupMenuButton<String>(
-      tooltip: 'Manage ${option.name}',
+    final menu = _BudgetMenu(
+      name: option.name,
       onSelected: onMenu,
-      icon: const Icon(Icons.more_horiz, size: 19),
-      iconColor: InkColors.ink,
-      constraints: const BoxConstraints(minWidth: 146),
-      itemBuilder: (_) => [
-        const PopupMenuItem(value: 'edit', child: Text('Edit option')),
-        PopupMenuItem(
-          value: 'photo',
+      actions: [
+        const _BudgetAction('edit', 'Edit option'),
+        _BudgetAction(
+          'photo',
+          hasPhoto ? 'Change photo' : 'Add photo',
           enabled: !changingPhoto,
-          child: Text(hasPhoto ? 'Change photo' : 'Add photo'),
         ),
         if (hasPhoto)
-          PopupMenuItem(
-            value: 'removePhoto',
+          _BudgetAction(
+            'removePhoto',
+            'Remove photo',
             enabled: !changingPhoto,
-            child: const Text('Remove photo'),
+            destructive: true,
           ),
-        const PopupMenuItem(value: 'copy', child: Text('Duplicate option')),
-        const PopupMenuDivider(),
-        const PopupMenuItem(value: 'delete', child: Text('Delete option')),
+        const _BudgetAction('copy', 'Duplicate option'),
+        const _BudgetAction('delete', 'Delete option', destructive: true),
       ],
     );
     final selected = Container(
@@ -762,6 +802,8 @@ class _OptionCard extends StatelessWidget {
           Flexible(
             child: Text(
               'Selected',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 10,
                 color: Colors.white,
@@ -779,7 +821,7 @@ class _OptionCard extends StatelessWidget {
           option.name,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: titleStyle(21).copyWith(height: 1.16),
+          style: titleStyle(phone ? 18 : 21).copyWith(height: 1.16),
         ),
         if (!compact && option.description.trim().isNotEmpty) ...[
           const SizedBox(height: 4),
@@ -790,7 +832,7 @@ class _OptionCard extends StatelessWidget {
             style: const TextStyle(color: InkColors.muted, fontSize: 12),
           ),
         ],
-        const SizedBox(height: 10),
+        SizedBox(height: phone ? 3 : 10),
         Wrap(
           spacing: 10,
           runSpacing: 3,
@@ -798,17 +840,17 @@ class _OptionCard extends StatelessWidget {
           children: [
             Text(
               total,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w700,
                 color: InkColors.plum,
-                fontSize: 17,
+                fontSize: phone ? 15 : 17,
               ),
             ),
             Text(
-              '${option.guests} guests',
+              _guestCount(option.guests),
               style: const TextStyle(color: InkColors.muted, fontSize: 12),
             ),
-            if (option.items.any((item) => item.isExample))
+            if (!phone && option.items.any((item) => item.isExample))
               const Text(
                 'Sample prices',
                 style: TextStyle(color: InkColors.muted, fontSize: 12),
@@ -819,6 +861,7 @@ class _OptionCard extends StatelessWidget {
     );
     return Semantics(
       selected: active,
+      button: phone ? true : null,
       child: Material(
         color: InkColors.surface,
         clipBehavior: Clip.antiAlias,
@@ -835,7 +878,11 @@ class _OptionCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                height: compact ? 68 : 86,
+                height: phone
+                    ? 64
+                    : compact
+                    ? 68
+                    : 86,
                 child: Stack(
                   children: [
                     Positioned.fill(child: thumbnail),
@@ -854,14 +901,24 @@ class _OptionCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(15, 12, 7, 13),
+                padding: phone
+                    ? const EdgeInsets.fromLTRB(12, 8, 2, 8)
+                    : const EdgeInsets.fromLTRB(15, 12, 7, 13),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(child: info),
                     SizedBox(
-                      width: compact ? 44 : 31,
-                      height: compact ? 44 : 30,
+                      width: phone
+                          ? 48
+                          : compact
+                          ? 44
+                          : 31,
+                      height: phone
+                          ? 48
+                          : compact
+                          ? 44
+                          : 30,
                       child: menu,
                     ),
                   ],
@@ -1008,7 +1065,8 @@ class _Breakdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final compact = box.maxWidth < 570;
+      final phone = usePhoneLayout(context);
+      final compact = phone || box.maxWidth < 570;
       final add = OutlinedButton.icon(
         onPressed: onAdd,
         icon: const Icon(Icons.add, size: 16),
@@ -1023,29 +1081,50 @@ class _Breakdown extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Cost breakdown', style: titleStyle(26)),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${option.name} · ${option.items.length} ${option.items.length == 1 ? 'line item' : 'line items'}',
-                      style: const TextStyle(
-                        color: InkColors.muted,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ],
+          if (phone) ...[
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              children: [
+                Text('Cost breakdown', style: titleStyle(22)),
+                TextButton.icon(
+                  onPressed: onAdd,
+                  icon: const Icon(Icons.add, size: 19),
+                  label: const Text('Add item'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: InkColors.plum,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              add,
-            ],
-          ),
-          const SizedBox(height: 14),
+              ],
+            ),
+            const SizedBox(height: 4),
+          ] else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Cost breakdown', style: titleStyle(26)),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${option.name} · ${option.items.length} ${option.items.length == 1 ? 'line item' : 'line items'}',
+                        style: const TextStyle(
+                          color: InkColors.muted,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                add,
+              ],
+            ),
+            const SizedBox(height: 14),
+          ],
           if (option.items.isEmpty)
             _EmptyBlock(
               icon: Icons.receipt_long_outlined,
@@ -1097,15 +1176,16 @@ class _Breakdown extends StatelessWidget {
                   const Divider(height: 1, color: InkColors.line),
                   Padding(
                     padding: EdgeInsets.fromLTRB(17, 14, compact ? 15 : 56, 14),
-                    child: Row(
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
                       children: [
-                        const Expanded(
-                          child: Text(
-                            'Projected total',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: InkColors.ink,
-                            ),
+                        const Text(
+                          'Projected total',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: InkColors.ink,
                           ),
                         ),
                         Text(
@@ -1191,7 +1271,7 @@ class _CostRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pricing = item.perGuest
-        ? '${store.money(item.amount)} × $guests guests'
+        ? '${store.money(item.amount)} × ${_guestCount(guests)}'
         : 'Fixed cost';
     final quoteButton = _CostChoiceButton(
       item: item,
@@ -1201,6 +1281,82 @@ class _CostRow extends StatelessWidget {
       onManage: onManageQuotes,
       onChoose: onChooseQuote,
     );
+    final menu = _BudgetMenu(
+      name: item.name,
+      onSelected: (action) {
+        if (action == 'edit') onEdit();
+        if (action == 'quotes') onManageQuotes();
+        if (action == 'delete') onDelete();
+      },
+      actions: const [
+        _BudgetAction('edit', 'Edit item'),
+        _BudgetAction('quotes', 'Manage quotes'),
+        _BudgetAction('delete', 'Delete item', destructive: true),
+      ],
+    );
+    if (usePhoneLayout(context)) {
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onEdit,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 2, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        children: [
+                          Text(
+                            item.name,
+                            style: const TextStyle(
+                              color: InkColors.ink,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
+                            ),
+                          ),
+                          Text(
+                            store.money(item.totalFor(guests)),
+                            style: const TextStyle(
+                              color: InkColors.plum,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        [
+                          item.category,
+                          pricing,
+                          if (item.isExample) 'Example price',
+                        ].join(' · '),
+                        style: const TextStyle(
+                          color: InkColors.muted,
+                          fontSize: 13,
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: quoteButton,
+                      ),
+                    ],
+                  ),
+                ),
+                menu,
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final info = Row(
       children: [
         if (!compact) ...[
@@ -1284,26 +1440,7 @@ class _CostRow extends StatelessWidget {
                   ),
                 ),
               ),
-              SizedBox(
-                width: compact ? 32 : 50,
-                child: PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_horiz, size: 18),
-                  tooltip: 'Manage ${item.name}',
-                  onSelected: (action) {
-                    if (action == 'edit') onEdit();
-                    if (action == 'quotes') onManageQuotes();
-                    if (action == 'delete') onDelete();
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'edit', child: Text('Edit item')),
-                    PopupMenuItem(
-                      value: 'quotes',
-                      child: Text('Manage quotes'),
-                    ),
-                    PopupMenuItem(value: 'delete', child: Text('Delete item')),
-                  ],
-                ),
-              ),
+              SizedBox(width: compact ? 32 : 50, child: menu),
             ],
           ),
         ),
@@ -1355,25 +1492,12 @@ Future<bool> _confirmDelete(
   BuildContext context,
   String name,
   String message,
-) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete “$name”?'),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    ) ??
-    false;
+) => confirmPlannerAction(
+  context,
+  title: 'Delete “$name”?',
+  message: message,
+  confirm: 'Delete',
+);
 
 class _EditorFrame extends StatelessWidget {
   const _EditorFrame({
@@ -1386,28 +1510,47 @@ class _EditorFrame extends StatelessWidget {
   final List<Widget> children;
   final VoidCallback onSave;
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-    title: Text(title, style: titleStyle(27)),
-    content: SizedBox(
-      width: 405,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final child in children) ...[const SizedBox(height: 12), child],
-        ],
-      ),
+  Widget build(BuildContext context) => PlannerEditor(
+    title: title,
+    width: 405,
+    submit: submit,
+    onSubmit: onSave,
+    content: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final child in children) ...[const SizedBox(height: 12), child],
+      ],
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: onSave, child: Text(submit)),
-    ],
   );
+}
+
+class _PricingMode extends StatelessWidget {
+  const _PricingMode({required this.perGuest, required this.onChanged});
+  final bool perGuest;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (usePhoneLayout(context)) {
+      return MobileSegments<bool>(
+        items: const {false: 'Fixed cost', true: 'Per guest'},
+        value: perGuest,
+        onChanged: onChanged,
+      );
+    }
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(value: false, label: Text('Fixed cost')),
+          ButtonSegment(value: true, label: Text('Per guest')),
+        ],
+        selected: {perGuest},
+        onSelectionChanged: (selection) => onChanged(selection.single),
+      ),
+    );
+  }
 }
 
 class _OptionEditor extends StatefulWidget {
@@ -1657,17 +1800,9 @@ class _ItemEditorState extends State<_ItemEditor> {
           'You’re editing the price for “${active.name}”. Your other quotes will stay the same.',
           style: const TextStyle(fontSize: 13, color: InkColors.muted),
         ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, label: Text('Fixed cost')),
-            ButtonSegment(value: true, label: Text('Per guest')),
-          ],
-          selected: {_perGuest},
-          onSelectionChanged: (selection) =>
-              setState(() => _perGuest = selection.single),
-        ),
+      _PricingMode(
+        perGuest: _perGuest,
+        onChanged: (value) => setState(() => _perGuest = value),
       ),
       TextField(
         controller: _amount,

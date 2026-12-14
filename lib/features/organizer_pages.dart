@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../design.dart';
+import '../mobile.dart';
 import '../planner.dart';
 
 /// A searchable notebook shared by all layouts.
@@ -44,6 +45,55 @@ class _NotesPageState extends State<NotesPage> {
           return note.title.toLowerCase().contains(_query) ||
               note.body.toLowerCase().contains(_query);
         }).toList()..sort((a, b) => b.updated.compareTo(a.updated));
+        final empty = _EmptyPanel(
+          icon: _query.isEmpty
+              ? Icons.edit_note_rounded
+              : Icons.search_off_rounded,
+          title: _query.isEmpty
+              ? 'A place for your first idea'
+              : 'No matching notes',
+          text: _query.isEmpty
+              ? 'Start with a question for your venue, a menu idea, or a detail you want to remember.'
+              : 'Try a different word from the title or text of your note.',
+          action: _query.isEmpty ? 'Write a note' : 'Clear search',
+          onPressed: _query.isEmpty ? _addNote : _clear,
+        );
+        void openNote(PlannerNote note) {
+          showNoteEditor(context, widget.store, note: note);
+        }
+
+        if (usePhoneLayout(context)) {
+          return _PhoneOrganizer(
+            title: 'Notes',
+            action: 'New note',
+            onPressed: _addNote,
+            controls: widget.store.notes.isEmpty && _search.text.isEmpty
+                ? null
+                : MobileSearchField(
+                    controller: _search,
+                    hint: 'Search notes',
+                    onChanged: (value) =>
+                        setState(() => _query = value.trim().toLowerCase()),
+                    onClear: _clear,
+                  ),
+            slivers: [
+              if (notes.isEmpty)
+                SliverToBoxAdapter(child: empty)
+              else
+                _PhoneRows(
+                  itemCount: notes.length,
+                  itemBuilder: (_, index) {
+                    final note = notes[index];
+                    return _NoteCard(
+                      key: ValueKey(note.id),
+                      note: note,
+                      onPressed: () => openNote(note),
+                    );
+                  },
+                ),
+            ],
+          );
+        }
         return _PageFrame(
           builder: (context, width) {
             final columns = width >= 880
@@ -84,19 +134,7 @@ class _NotesPageState extends State<NotesPage> {
               ),
               const SizedBox(height: 14),
               if (notes.isEmpty)
-                _EmptyPanel(
-                  icon: _query.isEmpty
-                      ? Icons.edit_note_rounded
-                      : Icons.search_off_rounded,
-                  title: _query.isEmpty
-                      ? 'A place for your first idea'
-                      : 'No matching notes',
-                  text: _query.isEmpty
-                      ? 'Start with a question for your venue, a menu idea, or a detail you want to remember.'
-                      : 'Try a different word from the title or text of your note.',
-                  action: _query.isEmpty ? 'Write a note' : 'Clear search',
-                  onPressed: _query.isEmpty ? _addNote : _clear,
-                )
+                empty
               else
                 Wrap(
                   spacing: 14,
@@ -108,8 +146,7 @@ class _NotesPageState extends State<NotesPage> {
                         child: _NoteCard(
                           key: ValueKey(note.id),
                           note: note,
-                          onPressed: () =>
-                              showNoteEditor(context, widget.store, note: note),
+                          onPressed: () => openNote(note),
                         ),
                       ),
                   ],
@@ -133,6 +170,51 @@ class _NoteCard extends StatelessWidget {
     final edited = DateUtils.isSameDay(note.updated, DateTime.now())
         ? 'Today, ${locale.formatTimeOfDay(TimeOfDay.fromDateTime(note.updated), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))}'
         : locale.formatShortDate(note.updated);
+    if (usePhoneLayout(context)) {
+      return Semantics(
+        button: true,
+        hint: 'Edit note',
+        child: InkWell(
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  note.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    color: InkColors.ink,
+                  ),
+                ),
+                if (note.body.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    note.body,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      color: InkColors.muted,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Text(
+                  edited,
+                  semanticsLabel: 'Edited $edited',
+                  style: const TextStyle(fontSize: 13, color: InkColors.muted),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Material(
       color: InkColors.surface,
       shape: RoundedRectangleBorder(
@@ -263,6 +345,66 @@ class _TasksPageState extends State<TasksPage> {
                 : a.title.toLowerCase().compareTo(b.title.toLowerCase());
           });
         }
+        final empty = _EmptyPanel(
+          icon: Icons.checklist_rounded,
+          title: _filter == _TaskFilter.completed
+              ? 'No completed to-dos yet'
+              : all.isNotEmpty
+              ? 'You’re all caught up'
+              : 'What’s the first thing to do?',
+          text: _filter == _TaskFilter.completed
+              ? 'Check off a to-do and you’ll find it here.'
+              : all.isNotEmpty
+              ? 'All your to-dos are complete. You can add another whenever you’re ready.'
+              : 'Add a to-do for your next call, appointment, or decision.',
+          action: _filter == _TaskFilter.completed
+              ? 'View open to-dos'
+              : 'Add a to-do',
+          onPressed: _filter == _TaskFilter.completed
+              ? () => setState(() => _filter = _TaskFilter.open)
+              : _addTask,
+        );
+        Widget taskRow(String section, PlannerTask task) => _TaskRow(
+          key: ValueKey(task.id),
+          task: task,
+          store: widget.store,
+          overdue: section == 'Overdue',
+        );
+
+        final sections = groups.entries.where(
+          (entry) => entry.value.isNotEmpty,
+        );
+        if (usePhoneLayout(context)) {
+          return _PhoneOrganizer(
+            title: 'To-dos',
+            action: 'Add to-do',
+            onPressed: _addTask,
+            controls: MobileSegments<_TaskFilter>(
+              items: {
+                _TaskFilter.open: 'Open $openCount',
+                _TaskFilter.completed: 'Done $doneCount',
+                _TaskFilter.all: 'All ${all.length}',
+              },
+              value: _filter,
+              onChanged: (filter) => setState(() => _filter = filter),
+            ),
+            slivers: [
+              if (sections.isEmpty) SliverToBoxAdapter(child: empty),
+              for (final entry in sections) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _SectionTitle(entry.key, entry.value.length),
+                  ),
+                ),
+                _PhoneRows(
+                  itemCount: entry.value.length,
+                  itemBuilder: (_, i) => taskRow(entry.key, entry.value[i]),
+                ),
+              ],
+            ],
+          );
+        }
         return _PageFrame(
           builder: (context, width) => [
             _PageHeading(
@@ -291,29 +433,8 @@ class _TasksPageState extends State<TasksPage> {
               ],
             ),
             const SizedBox(height: 25),
-            if (groups.values.every((group) => group.isEmpty))
-              _EmptyPanel(
-                icon: Icons.checklist_rounded,
-                title: _filter == _TaskFilter.completed
-                    ? 'No completed to-dos yet'
-                    : all.isNotEmpty
-                    ? 'You’re all caught up'
-                    : 'What’s the first thing to do?',
-                text: _filter == _TaskFilter.completed
-                    ? 'Check off a to-do and you’ll find it here.'
-                    : all.isNotEmpty
-                    ? 'All your to-dos are complete. You can add another whenever you’re ready.'
-                    : 'Add a to-do for your next call, appointment, or decision.',
-                action: _filter == _TaskFilter.completed
-                    ? 'View open to-dos'
-                    : 'Add a to-do',
-                onPressed: _filter == _TaskFilter.completed
-                    ? () => setState(() => _filter = _TaskFilter.open)
-                    : _addTask,
-              ),
-            for (final entry in groups.entries.where(
-              (entry) => entry.value.isNotEmpty,
-            )) ...[
+            if (sections.isEmpty) empty,
+            for (final entry in sections) ...[
               _SectionTitle(entry.key, entry.value.length),
               const SizedBox(height: 11),
               Material(
@@ -328,12 +449,7 @@ class _TasksPageState extends State<TasksPage> {
                     for (var i = 0; i < entry.value.length; i++) ...[
                       if (i > 0)
                         const Divider(height: 1, color: InkColors.line),
-                      _TaskRow(
-                        key: ValueKey(entry.value[i].id),
-                        task: entry.value[i],
-                        store: widget.store,
-                        overdue: entry.key == 'Overdue',
-                      ),
+                      taskRow(entry.key, entry.value[i]),
                     ],
                   ],
                 ),
@@ -360,6 +476,7 @@ class _TaskRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final due = task.due;
+    final phone = usePhoneLayout(context);
     return InkWell(
       onTap: () => showTaskEditor(context, store, task: task),
       child: Padding(
@@ -368,6 +485,9 @@ class _TaskRow extends StatelessWidget {
           children: [
             Checkbox(
               value: task.done,
+              shape: phone && isAppleMobile(context)
+                  ? const CircleBorder()
+                  : null,
               semanticLabel: task.done
                   ? 'Reopen ${task.title}'
                   : 'Complete ${task.title}',
@@ -381,6 +501,8 @@ class _TaskRow extends StatelessWidget {
                 children: [
                   Text(
                     task.title,
+                    maxLines: phone ? 3 : null,
+                    overflow: phone ? TextOverflow.ellipsis : null,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
@@ -437,6 +559,84 @@ class _TaskRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PhoneOrganizer extends StatelessWidget {
+  const _PhoneOrganizer({
+    required this.title,
+    required this.action,
+    required this.onPressed,
+    required this.slivers,
+    this.controls,
+  });
+  final String title, action;
+  final VoidCallback onPressed;
+  final Widget? controls;
+  final List<Widget> slivers;
+
+  @override
+  Widget build(BuildContext context) => CustomScrollView(
+    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+    slivers: [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+        sliver: SliverMainAxisGroup(
+          slivers: [
+            SliverToBoxAdapter(
+              child: MobilePageHeading(
+                title: title,
+                action: action,
+                onPressed: onPressed,
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 14)),
+            if (controls != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 18),
+                  child: controls,
+                ),
+              ),
+            ...slivers,
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+/// Build visible rows only, including in large notebooks and dated sections.
+class _PhoneRows extends StatelessWidget {
+  const _PhoneRows({required this.itemCount, required this.itemBuilder});
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  @override
+  Widget build(BuildContext context) => SliverPadding(
+    padding: const EdgeInsets.only(bottom: 20),
+    sliver: SliverList.builder(
+      itemCount: itemCount,
+      itemBuilder: (context, i) {
+        const corner = Radius.circular(14);
+        return Material(
+          color: InkColors.surface,
+          borderRadius: BorderRadius.vertical(
+            top: i == 0 ? corner : Radius.zero,
+            bottom: i == itemCount - 1 ? corner : Radius.zero,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (i > 0)
+                const Divider(height: 1, indent: 16, color: InkColors.line),
+              itemBuilder(context, i),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 }
 
 class _PageFrame extends StatelessWidget {
@@ -537,7 +737,15 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Flexible(child: Text(title, style: titleStyle(24))),
+        Flexible(
+          child: Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: titleStyle(usePhoneLayout(context) ? 21 : 24),
+            ),
+          ),
+        ),
         const SizedBox(width: 9),
         DecoratedBox(
           decoration: BoxDecoration(
@@ -612,9 +820,8 @@ Future<void> showNoteEditor(
   PlannerStore store, {
   PlannerNote? note,
 }) {
-  return showDialog<void>(
+  return showPlannerEditor<void>(
     context: context,
-    barrierDismissible: false,
     builder: (_) => _NoteEditor(store: store, note: note),
   );
 }
@@ -628,12 +835,14 @@ class _NoteEditor extends StatefulWidget {
 }
 
 class _NoteEditorState extends State<_NoteEditor> {
+  final _titleFocus = FocusNode();
   late final _title = TextEditingController(text: widget.note?.title ?? '');
   late final _body = TextEditingController(text: widget.note?.body ?? '');
   String? _error;
 
   @override
   void dispose() {
+    _titleFocus.dispose();
     _title.dispose();
     _body.dispose();
     super.dispose();
@@ -642,6 +851,7 @@ class _NoteEditorState extends State<_NoteEditor> {
   void _save() {
     final title = _title.text.trim();
     if (title.isEmpty) {
+      if (usePhoneLayout(context)) _titleFocus.requestFocus();
       setState(() => _error = 'Give your note a title.');
       return;
     }
@@ -667,62 +877,53 @@ class _NoteEditorState extends State<_NoteEditor> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      scrollable: true,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      title: Text(
-        widget.note == null ? 'New note' : 'Edit note',
-        style: titleStyle(30),
-      ),
-      content: SizedBox(
-        width: 520,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            PlannerTextField(
-              controller: _title,
-              autofocus: widget.note == null,
-              textInputAction: TextInputAction.next,
-              onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
-              },
-              decoration: InputDecoration(
-                labelText: 'Title',
-                hintText: 'e.g. Flowers for the ceremony',
-                errorText: _error,
+    return PlannerEditor(
+      title: widget.note == null ? 'New note' : 'Edit note',
+      titleSize: 30,
+      width: 520,
+      submit: 'Save note',
+      onSubmit: _save,
+      destructive: widget.note == null
+          ? null
+          : TextButton(
+              onPressed: _delete,
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
               ),
+              child: const Text('Delete'),
             ),
-            const SizedBox(height: 18),
-            PlannerTextField(
-              controller: _body,
-              minLines: 5,
-              maxLines: 10,
-              textInputAction: TextInputAction.newline,
-              decoration: const InputDecoration(
-                labelText: 'Note',
-                alignLabelWithHint: true,
-                hintText: 'Write down the details…',
-              ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PlannerTextField(
+            controller: _title,
+            focusNode: _titleFocus,
+            autofocus: widget.note == null,
+            textInputAction: TextInputAction.next,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            decoration: InputDecoration(
+              labelText: 'Title',
+              hintText: 'e.g. Flowers for the ceremony',
+              errorText: _error,
             ),
-          ],
-        ),
-      ),
-      actions: [
-        if (widget.note != null)
-          TextButton(
-            onPressed: _delete,
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('Delete'),
           ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(onPressed: _save, child: const Text('Save note')),
-      ],
+          const SizedBox(height: 18),
+          PlannerTextField(
+            controller: _body,
+            minLines: 5,
+            maxLines: 10,
+            textInputAction: TextInputAction.newline,
+            decoration: const InputDecoration(
+              labelText: 'Note',
+              alignLabelWithHint: true,
+              hintText: 'Write down the details…',
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -735,9 +936,8 @@ Future<void> showTaskEditor(
   PlannerTask? task,
   DateTime? date,
 }) {
-  return showDialog<void>(
+  return showPlannerEditor<void>(
     context: context,
-    barrierDismissible: false,
     builder: (_) => _TaskEditor(store: store, task: task, date: date),
   );
 }
@@ -752,6 +952,7 @@ class _TaskEditor extends StatefulWidget {
 }
 
 class _TaskEditorState extends State<_TaskEditor> {
+  final _titleFocus = FocusNode();
   late final _title = TextEditingController(text: widget.task?.title ?? '');
   late final _notes = TextEditingController(text: widget.task?.notes ?? '');
   late DateTime? _due = widget.task == null ? widget.date : widget.task!.due;
@@ -760,12 +961,14 @@ class _TaskEditorState extends State<_TaskEditor> {
 
   @override
   void dispose() {
+    _titleFocus.dispose();
     _title.dispose();
     _notes.dispose();
     super.dispose();
   }
 
   Future<void> _pickDate() async {
+    if (usePhoneLayout(context)) FocusScope.of(context).unfocus();
     final initial = _due ?? DateTime.now();
     final first = initial.year < 1900
         ? DateTime(initial.year, 1, 1)
@@ -773,7 +976,7 @@ class _TaskEditorState extends State<_TaskEditor> {
     final last = initial.year > 2200
         ? DateTime(initial.year, 12, 31)
         : DateTime(2200, 12, 31);
-    final chosen = await showDatePicker(
+    final chosen = await showPlannerDatePicker(
       context: context,
       initialDate: initial,
       firstDate: first,
@@ -788,6 +991,7 @@ class _TaskEditorState extends State<_TaskEditor> {
   void _save() {
     final title = _title.text.trim();
     if (title.isEmpty) {
+      if (usePhoneLayout(context)) _titleFocus.requestFocus();
       setState(() => _error = 'Give your to-do a title.');
       return;
     }
@@ -814,136 +1018,103 @@ class _TaskEditorState extends State<_TaskEditor> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      scrollable: true,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      title: Text(
-        widget.task == null ? 'New to-do' : 'Edit to-do',
-        style: titleStyle(30),
-      ),
-      content: SizedBox(
-        width: 480,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            PlannerTextField(
-              controller: _title,
-              autofocus: widget.task == null,
-              textInputAction: TextInputAction.next,
-              onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
-              },
-              decoration: InputDecoration(
-                labelText: 'Title',
-                hintText: 'e.g. Confirm the guest count',
-                errorText: _error,
+    return PlannerEditor(
+      title: widget.task == null ? 'New to-do' : 'Edit to-do',
+      titleSize: 30,
+      width: 480,
+      submit: 'Save to-do',
+      onSubmit: _save,
+      destructive: widget.task == null
+          ? null
+          : TextButton(
+              onPressed: _delete,
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
               ),
+              child: const Text('Delete'),
             ),
-            const SizedBox(height: 18),
-            PlannerTextField(
-              controller: _notes,
-              minLines: 2,
-              maxLines: 5,
-              textInputAction: TextInputAction.newline,
-              decoration: const InputDecoration(
-                labelText: 'Details (optional)',
-                alignLabelWithHint: true,
-              ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PlannerTextField(
+            controller: _title,
+            focusNode: _titleFocus,
+            autofocus: widget.task == null,
+            textInputAction: TextInputAction.next,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            decoration: InputDecoration(
+              labelText: 'Title',
+              hintText: 'e.g. Confirm the guest count',
+              errorText: _error,
             ),
-            const SizedBox(height: 14),
-            const Text(
-              'Due date',
-              style: TextStyle(
-                color: InkColors.ink,
-                fontWeight: FontWeight.w600,
-              ),
+          ),
+          const SizedBox(height: 18),
+          PlannerTextField(
+            controller: _notes,
+            minLines: 2,
+            maxLines: 5,
+            textInputAction: TextInputAction.newline,
+            decoration: const InputDecoration(
+              labelText: 'Details (optional)',
+              alignLabelWithHint: true,
             ),
-            const SizedBox(height: 5),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _pickDate,
-                    icon: const Icon(Icons.calendar_today_outlined, size: 17),
-                    label: Text(
-                      _due == null
-                          ? 'Choose date'
-                          : MaterialLocalizations.of(context)
-                                .formatShortDate(_due!),
-                    ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Due date',
+            style: TextStyle(color: InkColors.ink, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _pickDate,
+                  icon: const Icon(Icons.calendar_today_outlined, size: 17),
+                  label: Text(
+                    _due == null
+                        ? 'Choose date'
+                        : MaterialLocalizations.of(context)
+                              .formatShortDate(_due!),
                   ),
                 ),
-                if (_due != null)
-                  IconButton(
-                    tooltip: 'Remove due date',
-                    onPressed: () => setState(() => _due = null),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Dated to-dos appear on your calendar.',
-              style: TextStyle(fontSize: 12, color: InkColors.muted),
-            ),
-            if (widget.task != null) ...[
-              const SizedBox(height: 10),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _done,
-                onChanged: (value) => setState(() => _done = value ?? false),
-                title: const Text('Completed'),
-                controlAffinity: ListTileControlAffinity.leading,
               ),
+              if (_due != null)
+                IconButton(
+                  tooltip: 'Remove due date',
+                  onPressed: () => setState(() => _due = null),
+                  icon: const Icon(Icons.close_rounded),
+                ),
             ],
-          ],
-        ),
-      ),
-      actions: [
-        if (widget.task != null)
-          TextButton(
-            onPressed: _delete,
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('Delete'),
           ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(onPressed: _save, child: const Text('Save to-do')),
-      ],
+          const SizedBox(height: 4),
+          const Text(
+            'Dated to-dos appear on your calendar.',
+            style: TextStyle(fontSize: 12, color: InkColors.muted),
+          ),
+          if (widget.task != null) ...[
+            const SizedBox(height: 10),
+            CheckboxListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              value: _done,
+              onChanged: (value) => setState(() => _done = value ?? false),
+              title: const Text('Completed'),
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
 
-Future<bool> _confirmDelete(
-  BuildContext context,
-  String kind,
-  String title,
-) async {
-  return await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          scrollable: true,
-          title: Text('Delete this $kind?', style: titleStyle(26)),
-          content: Text('“$title” will be permanently deleted.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(dialogContext).colorScheme.error,
-              ),
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Delete'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-}
+Future<bool> _confirmDelete(BuildContext context, String kind, String title) =>
+    confirmPlannerAction(
+      context,
+      title: 'Delete this $kind?',
+      message: '“$title” will be permanently deleted.',
+      confirm: 'Delete',
+    );

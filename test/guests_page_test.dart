@@ -3,7 +3,9 @@ import 'dart:ui' show SemanticsAction, Tristate;
 import 'package:everafter/design.dart';
 import 'package:everafter/features/guests_page.dart';
 import 'package:everafter/guest_csv.dart';
+import 'package:everafter/mobile.dart';
 import 'package:everafter/planner.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -308,7 +310,7 @@ void main() {
         await _open(tester, GuestsPage(store: store), size: Size(width, 950));
         Future<void> showSide(String side) async {
           if (phone) {
-            await _tap(tester, find.widgetWithText(ChoiceChip, side));
+            await _tap(tester, find.text(side));
             expect(
               find.text(side == 'Bride' ? 'Groom’s list' : 'Bride’s list'),
               findsNothing,
@@ -339,7 +341,7 @@ void main() {
           );
         }
         for (final side in ['Bride', 'Groom']) {
-          // Mobile also has a side selection chip, which should be the only
+          // Mobile also has a side selector, which should be the only
           // standalone side label. Neither platform should have a side total card.
           expect(find.text(side), phone ? findsOneWidget : findsNothing);
           expect(
@@ -393,7 +395,12 @@ void main() {
         await _tap(tester, find.byTooltip('Clear search'));
         expect(find.text('1 match'), findsNothing);
         expect(find.text('0 matches'), findsNothing);
-        await _tap(tester, find.byTooltip('CSV format'));
+        if (phone) {
+          await _tap(tester, find.byTooltip('Guest list options'));
+          await _tap(tester, find.text('CSV format'));
+        } else {
+          await _tap(tester, find.byTooltip('CSV format'));
+        }
         expect(find.text('Guest CSV format'), findsOneWidget);
         expect(find.textContaining('likely_to_come'), findsWidgets);
         _expectGuestWording();
@@ -558,29 +565,139 @@ void main() {
         size: const Size(360, 740),
       );
       expect(find.bySemanticsLabel('Full total, 4 guests'), findsOneWidget);
-      await tester.enterText(find.byType(TextField).first, 'noor');
+      await tester.enterText(find.byType(EditableText), 'no such guest');
       await tester.pumpAndSettle();
-      await _tap(tester, find.widgetWithText(ChoiceChip, 'Groom'));
+      expect(find.text('No matching guests'), findsOneWidget);
+      await tester.enterText(find.byType(EditableText), 'noor');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching guests'), findsNothing);
+      expect(find.text('Noor Nabil').hitTestable(), findsOneWidget);
+      await _tap(tester, find.text('Groom'));
       expect(find.text('Amira Ali'), findsNothing);
       expect(find.text('Groom’s list'), findsOneWidget);
       expect(find.text('Noor Nabil'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Guest list options'));
       await _tap(tester, find.text('Export CSV'));
       expect(exported?.map((g) => g.id), ['a', 'n']);
-      await _tap(tester, find.byTooltip('Clear search'));
-      await _tap(tester, find.widgetWithText(ChoiceChip, 'Bride'));
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        await tester.enterText(find.byType(EditableText), '');
+        await tester.pumpAndSettle();
+      } else {
+        await _tap(tester, find.byTooltip('Clear search'));
+      }
+      await _tap(tester, find.text('Bride'));
       expect(find.text('Amira Ali'), findsOneWidget);
-      await _tap(tester, find.widgetWithText(ChoiceChip, 'Groom'));
+      await _tap(tester, find.text('Groom'));
       await _tap(tester, find.byTooltip('Add to groom’s list'));
       final fields = find.descendant(
-        of: find.byType(AlertDialog),
+        of: find.byType(PlannerEditor),
         matching: find.byType(EditableText),
       );
       await tester.enterText(fields.first, 'Alex');
       await _tap(tester, find.byTooltip('Add one companion'));
       await _tap(tester, find.text('Save guest'));
       expect(store.guestCount(GuestSide.groom), 3);
+      await _tap(tester, find.text('Alex'));
+      await _tap(tester, find.text('Bride'));
+      await _tap(tester, find.text('Save guest'));
+      expect(find.text('Groom’s list'), findsNothing);
+      expect(find.text('Alex'), findsOneWidget);
+      expect(store.guestCount(GuestSide.bride), 5);
       expect(tester.takeException(), isNull);
     },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
+
+  testWidgets(
+    'large text, large companion counts, and phone rotation preserve side and editor state',
+    (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.7;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final store = PlannerStore()
+        ..saveGuest(_amira)
+        ..saveGuest(
+          _noor.copyWith(
+            side: GuestSide.bride,
+            name: 'Alexandra Montgomery Gabriella Montgomery',
+            additionalGuests: WeddingGuest.maxAdditionalGuests,
+          ),
+        );
+      await _open(tester, GuestsPage(store: store), size: const Size(320, 640));
+      await _tap(tester, find.text('Bride'));
+      await _tap(tester, find.text('Add guest'));
+      final fields = find.byType(EditableText);
+      await tester.enterText(fields.first, 'Diana');
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<EditableText>(fields.last).focusNode.hasFocus,
+        isTrue,
+      );
+      await tester.enterText(fields.last, '2');
+      tester.view.physicalSize = const Size(640, 320);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 170);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(find.text('Save guest')).dy, lessThan(150));
+      await tester.tap(find.text('Save guest'));
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(store.orderedGuests(GuestSide.bride).last.name, 'Diana');
+      expect(store.orderedGuests(GuestSide.bride).last.additionalGuests, 2);
+      expect(find.text('Groom’s list'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
+
+  testWidgets(
+    'phone CSV help, failed imports and replacement confirmation keep the current list safe',
+    (tester) async {
+      final store = PlannerStore()..saveGuest(_amira);
+      var first = true;
+      await _open(
+        tester,
+        GuestsPage(
+          store: store,
+          pickCsv: () async {
+            if (first) {
+              first = false;
+              throw const FormatException('Missing name on row 2.');
+            }
+            return [_noor];
+          },
+        ),
+        size: const Size(360, 740),
+      );
+      final menu = find.byTooltip('Guest list options');
+      await _tap(tester, menu);
+      await _tap(tester, find.text('CSV format'));
+      expect(find.text('Guest CSV format'), findsOneWidget);
+      await _tap(tester, find.text('Close'));
+      await _tap(tester, menu);
+      await _tap(tester, find.text('Import CSV'));
+      expect(find.textContaining('Missing name'), findsOneWidget);
+      await _tap(tester, find.text('Close'));
+      await _tap(tester, menu);
+      await _tap(tester, find.text('Import CSV'));
+      await _tap(tester, find.text('Replace entire guest list'));
+      await _tap(tester, find.text('Continue'));
+      await _tap(tester, find.text('Go back'));
+      expect(store.guests.single.id, _amira.id);
+      await _tap(tester, find.text('Continue'));
+      await _tap(tester, find.text('Replace guest list'));
+      expect(store.guests.single.id, _noor.id);
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
   );
 
   testWidgets(
@@ -648,15 +765,16 @@ void main() {
       size: const Size(390, 800),
     );
     final before = store.exportJson();
+    await _tap(tester, find.byTooltip('Guest list options'));
     await _tap(tester, find.text('Import CSV'));
-    final commit = find.widgetWithText(FilledButton, 'Import guests');
+    final preview = find.byType(PlannerEditor);
     expect(find.text('Choose matching guests'), findsOneWidget);
     _expectGuestWording();
-    expect(tester.widget<FilledButton>(commit).onPressed, isNull);
+    expect(tester.widget<PlannerEditor>(preview).onSubmit, isNull);
     expect(find.textContaining('After import'), findsNothing);
     await _tap(tester, find.byKey(const ValueKey('match-guest-0')));
     await _tap(tester, find.text('List position 1 · +2').last);
-    expect(tester.widget<FilledButton>(commit).onPressed, isNull);
+    expect(tester.widget<PlannerEditor>(preview).onSubmit, isNull);
     final second = find.byKey(const ValueKey('match-guest-1'));
     final available = tester.widget<DropdownButton<int>>(second).items!;
     expect(available.map((i) => (i.child as Text).data), [
@@ -668,7 +786,7 @@ void main() {
     expect(find.text('After import · 8 guests'), findsOneWidget);
     expect(find.text('Guests in this file · 7'), findsOneWidget);
     expect(store.exportJson(), before);
-    await _tap(tester, commit);
+    await _tap(tester, find.text('Import guests'));
     expect(store.guests.length, 3);
     expect(store.guests.singleWhere((g) => g.id == 'a').additionalGuests, 4);
     expect(store.guests.singleWhere((g) => g.id == 'b').additionalGuests, 0);
