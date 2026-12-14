@@ -105,7 +105,7 @@ flutter build macos --release
 open build/macos/Build/Products/Release/Everafter.app
 ```
 
-To test on iOS, run `open -a Simulator` and then `flutter devices`. Use the simulator's name or ID with `flutter run -d`, for example `flutter run -d "iPhone 17 Pro"`. For a physical iPhone, open `ios/Runner.xcworkspace` in Xcode, select the Runner target and choose your team under **Signing & Capabilities**. Enable Developer Mode on the phone, connect it, and select it as the run destination. An unsigned build alone cannot be installed on an iPhone.
+To test on iOS, run `open -a Simulator` and then `flutter devices`. Use the simulator's name or ID with `flutter run -d`, for example `flutter run -d "iPhone 17 Pro"`. For a physical iPhone, add `DEVELOPMENT_TEAM = YOURTEAMID` to `ios/Flutter/Signing.local.xcconfig`, replacing `YOURTEAMID` with your Apple team ID. Git ignores this optional file. Open `ios/Runner.xcworkspace` in Xcode and verify the Runner target under **Signing & Capabilities**. Enable Developer Mode on the phone, connect it, and select it as the run destination. An unsigned build alone cannot be installed on an iPhone.
 
 ### Windows
 
