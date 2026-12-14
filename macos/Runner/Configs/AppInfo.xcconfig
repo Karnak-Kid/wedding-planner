@@ -12,3 +12,8 @@ PRODUCT_BUNDLE_IDENTIFIER = studio.everafter.everafter
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 studio.everafter. All rights reserved.
+
+// Keep archive signing on Runner. Swift package resource bundles are sealed by the app.
+EVERAFTER_MAC_IDENTITY = -
+CODE_SIGN_IDENTITY[config=Release] = $(EVERAFTER_MAC_IDENTITY)
+DEVELOPMENT_TEAM[config=Release] = $(EVERAFTER_MAC_TEAM)

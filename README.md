@@ -89,6 +89,8 @@ All six targets share the app version in [pubspec.yaml](pubspec.yaml) and the de
 
 ### macOS and iOS
 
+For a private native beta on both devices, follow the [TestFlight guide](docs/testflight.md) to build matching archives and invite a partner by email. Each installation still needs its own event invitation.
+
 Install Xcode, complete its first launch, and install an iOS simulator runtime in Xcode Settings → Components. The Apple runners use Swift Package Manager. If you installed Flutter in the optional, untracked `.tooling/flutter` directory, set these variables in your shell before running Flutter commands.
 
 ```sh
