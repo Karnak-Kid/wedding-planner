@@ -163,6 +163,150 @@ test('live readers wake on changes and stale edits return the latest revision', 
   await call('GET', owner.path + '?after=2&wait=1', { token, status: 204 });
 });
 
+test('presence is private to the event, deduplicates tabs and does not write SQLite', async t => {
+  const f = await fixture(t);
+  const owner = await f.create();
+  const other = await f.create();
+  const editor = await f.redeem(await f.invite(owner));
+  const path = owner.path + '/presence';
+  const session = 'a'.repeat(32);
+  const tab = 'b'.repeat(32);
+  const post = async (who, id) => (await f.call('POST', path, {
+    token: who.token, body: { session: id, name: 'Forged', owner: true },
+  })).body;
+  const leave = (who, id) => f.call('DELETE', path + '/' + id, { token: who.token, status: 204 });
+  const db = new DatabaseSync(join(f.dir, 'events.sqlite'));
+  t.after(() => db.close());
+  const version = () => db.prepare('PRAGMA data_version').get().data_version;
+  const before = version();
+
+  await f.call('POST', path, { body: { session }, status: 401 });
+  await f.call('POST', path, { token: other.token, body: { session }, status: 403 });
+  await f.call('DELETE', path + '/' + session, { token: other.token, status: 403 });
+  for (const body of [{}, { session: 'A'.repeat(32) }, { session: 'a' }, { session, wait: 21 },
+    { session, wait: 0.1 }, { session, wait: -1 }, { session, after: 1 }]) {
+    await f.call('POST', path, { token: editor.token, body, status: 400 });
+  }
+  await f.call('DELETE', path + '/invalid', { token: editor.token, status: 400 });
+  await f.call('POST', other.path + '/presence', { token: other.token, body: { session } });
+  const alone = await post(editor, session);
+  assert.equal(typeof alone.version, 'string');
+  assert.deepEqual(alone.members, [{ id: editor.memberId, name: 'Phone', owner: false }]);
+  assert.deepEqual(await post(editor, tab), alone);
+  const both = await post(owner, session);
+  assert.notEqual(both.version, alone.version);
+  assert.deepEqual(both.members, [{ id: owner.memberId, name: 'Mac', owner: true }, ...alone.members]);
+  await leave(editor, session);
+  assert.deepEqual(await post(editor, tab), both);
+  await leave(editor, tab);
+  const after = await post(owner, session);
+  assert.deepEqual(after.members, [both.members[0]]);
+  assert.deepEqual(await post(editor, tab), after); // Delayed heartbeat after leave.
+  const unseen = 'c'.repeat(32);
+  await leave(editor, unseen);
+  assert.deepEqual(await post(editor, unseen), after);
+  assert.deepEqual(await post(editor, 'd'.repeat(32)), both);
+  assert.equal(version(), before);
+  assert.deepEqual((await f.call('GET', owner.path, { token: owner.token })).body, { revision: 1, plan });
+  await f.restart();
+  assert.deepEqual((await post(editor, session)).members, alone.members);
+});
+
+test('presence polls wake on arrival, departure, membership revocation and event deletion', async t => {
+  const { create, invite, redeem, call, waitForRequest } = await fixture(t);
+  const owner = await create();
+  const editor = await redeem(await invite(owner));
+  const path = owner.path + '/presence';
+  const ownerId = '1'.repeat(32), editorId = '2'.repeat(32);
+  const post = async (who, session, after, status = 200) => (await call('POST', path, {
+    token: who.token, body: { session, after, wait: 20 }, status,
+  })).body;
+  const alone = await post(owner, ownerId);
+  const arrival = waitForRequest();
+  const first = post(owner, ownerId, alone.version);
+  await arrival;
+  const both = await post(editor, editorId);
+  assert.deepEqual(await first, both);
+  const departure = waitForRequest();
+  const second = post(owner, ownerId, both.version);
+  await departure;
+  await call('DELETE', path + '/' + editorId, { token: editor.token, status: 204 });
+  assert.deepEqual(await second, alone);
+  const next = '3'.repeat(32);
+  await post(editor, next);
+  const watching = waitForRequest();
+  const ownerPoll = post(owner, ownerId, both.version);
+  await watching;
+  const listening = waitForRequest();
+  const editorPoll = post(editor, next, both.version, 403);
+  await listening;
+  await call('DELETE', owner.path + '/members/' + editor.memberId, { token: owner.token, status: 204 });
+  await editorPoll;
+  assert.deepEqual(await ownerPoll, alone);
+  const removing = waitForRequest();
+  const deleted = post(owner, ownerId, alone.version, 403);
+  await removing;
+  await call('DELETE', owner.path, { token: owner.token, status: 204 });
+  await deleted;
+});
+
+test('presence bounds sessions per member without blocking other members or plan access', async t => {
+  const { create, invite, redeem, call } = await fixture(t);
+  const owner = await create();
+  const editor = await redeem(await invite(owner));
+  const path = owner.path + '/presence';
+  const beat = (who, index, status = 200) => call('POST', path, {
+    token: who.token, body: { session: index.toString(16).padStart(32, '0') }, status,
+  });
+  for (let i = 0; i < 32; ++i) await beat(editor, i);
+  await beat(editor, 32, 429);
+  await beat(editor, 0);
+  assert.equal((await beat(owner, 0)).body.members.length, 2);
+  await call('GET', owner.path, { token: editor.token });
+  await call('DELETE', path + '/' + '0'.repeat(32), { token: editor.token, status: 204 });
+  await beat(editor, 32);
+});
+
+test('presence polls expire a lost heartbeat at 45 seconds and recheck renewed leases', async t => {
+  const { create, invite, redeem, call, waitForRequest } = await fixture(t);
+  const owner = await create();
+  const editor = await redeem(await invite(owner));
+  const path = owner.path + '/presence';
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const beat = async (who, after) => (await call('POST', path, {
+    token: who.token, body: { session: 'f'.repeat(32), after, wait: 20 },
+  })).body;
+  async function waitForPoll() {
+    // Let the server consume the body and arm its timer before advancing time.
+    const [request] = await waitForRequest();
+    if (!request.readableEnded) await once(request, 'end');
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await beat(editor);
+  t.mock.timers.tick(30_000);
+  const both = await beat(owner);
+  assert.equal(both.members.length, 2);
+  const started = waitForPoll();
+  const initialPoll = beat(owner, both.version);
+  await started;
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(await beat(editor), both);
+  t.mock.timers.tick(5_000); // Original deadline passes, but the renewal still holds.
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(5_000);
+  assert.deepEqual(await initialPoll, both);
+  t.mock.timers.tick(20_000);
+  const listening = waitForPoll();
+  const poll = beat(owner, both.version);
+  await listening;
+  t.mock.timers.tick(14_999);
+  assert.deepEqual(await beat(owner), both);
+  t.mock.timers.tick(1);
+  const result = await poll;
+  assert.notEqual(result.version, both.version);
+  assert.deepEqual(result.members, [{ id: owner.memberId, name: 'Mac', owner: true }]);
+});
+
 test('revoking, leaving and stopping sharing invalidate waiting and new requests', async t => {
   const { call, create, invite, redeem, waitForRequest } = await fixture(t);
   const owner = await create();

@@ -87,6 +87,17 @@ test('local Worker authenticates, stores large plans atomically, updates readers
   const editor = await call('/join', { ...join, status: 201 });
   await call('/join', { ...join, status: 410 });
   await call(path + '/members', { token: editor.token, status: 403 });
+  const present = (who, after, status = 200) => call(path + '/presence', {
+    method: 'POST', token: who.token, status,
+    body: { session: 'd'.repeat(32), after, wait: 20 },
+  });
+  const alone = await present(owner);
+  assert.deepEqual(alone.members, [{ id: owner.memberId, name: 'Mac', owner: true }]);
+  const waiting = present(owner, alone.version);
+  await delay(100);
+  const together = await present(editor);
+  assert.deepEqual(together.members, [...alone.members, { id: editor.memberId, name: 'Phone', owner: false }]);
+  assert.deepEqual(await waiting, together);
   const read = () => call(path, { token: editor.token });
   const update = (revision, next, status) => call(path, {
     method: 'PUT', token: owner.token, body: { revision, plan: next }, status,
@@ -103,9 +114,12 @@ test('local Worker authenticates, stores large plans atomically, updates readers
   await update(2, plan);
   assert.deepEqual((await read()).plan, plan);
   const listening = call(path + '?after=3&wait=20', { token: editor.token, status: 403 });
+  const revoked = present(editor, together.version, 403);
+  const remaining = present(owner, together.version);
   await delay(200);
   await call(path + '/members/' + editor.memberId, { method: 'DELETE', token: owner.token, status: 204 });
-  await listening;
+  await Promise.all([listening, revoked]);
+  assert.deepEqual(await remaining, alone);
   await call(path, { method: 'DELETE', token: owner.token, status: 204 });
   await call(path, { token: owner.token, status: 403 });
 });

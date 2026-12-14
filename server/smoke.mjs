@@ -1,5 +1,6 @@
 // Explicit live-host check with one disposable synthetic event. No user plans.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -32,6 +33,10 @@ try {
   assert.equal((await request(path,'GET',editor.token,undefined,200)).plan.budget,100);
   await request(path+'/members/'+editor.memberId,'DELETE',owner.token,undefined,204);
   await request(path,'GET',editor.token,undefined,403);
+  const presence = path + '/presence';
+  const session = randomBytes(16).toString('hex');
+  await request(presence,'POST',null,{session},401);
+  await request(presence,'POST',editor.token,{session},403);
   console.log('Live event check passed. Both directions, one-use invitation, unauthorized read and editor revocation verified.');
   if (process.argv.includes('--web')) {
     const { checkRelease, until } = await import('../tool/web_release_fixture.mjs');
@@ -62,14 +67,40 @@ try {
       const current = state => state.events.find(e => e.id === state.active);
       assert.equal(current(saved).access.role, 'editor');
       assert.equal(current(saved).plan.budget, 100);
+      await button(/^Active now · 1 device/);
+      const shown = text => until(text, async () => (await nodes()).some(n => nameOf(n).includes(text)));
+      await shown('Just you');
+      const active = await request(presence,'POST',owner.token,{session},200);
+      assert.deepEqual(active.members.map(m => m.name).sort(), ['Browser test', 'Test owner']);
+      await shown('Test owner');
+      await request(presence+'/'+session,'DELETE',owner.token,undefined,204);
+      await shown('Just you');
+      assert(!(await nodes()).some(n => nameOf(n).includes('Test owner')));
+      console.log('Browser presence updated while the panel was open. Only active devices appeared.');
       await request(path,'PUT',owner.token,{revision:3,plan:{...plan,budget:350}},200);
       await until('a live budget edit in the browser',async () => current(await library()).plan.budget === 350);
+      await button(/^Close$/);
       await button(/^Notes$/);
       await button(/^New note$/);
       await type(/^Title\b/, 'Browser note');
       await button(/^Save note$/);
       const latest = await request(path+'?after=4&wait=8','GET',owner.token,undefined,200);
       assert.equal(latest.plan.notes[0].title, 'Browser note');
+      const secondSession = randomBytes(16).toString('hex');
+      const heartbeat = after => request(presence,'POST',owner.token,
+        {session:secondSession, after, wait:8},200);
+      const both = await heartbeat();
+      assert.equal(both.members.length, 2);
+      await button(/^My events\b/);
+      await button(/^Our wedding Private$/);
+      await box('button', /^My events\b.*Our wedding$/);
+      const solo = await heartbeat(both.version);
+      assert.deepEqual(solo.members.map(m => m.name), ['Test owner']);
+      await button(/^My events\b/);
+      await button(/^Temporary sync check Editor/);
+      await box('button', /^Active now · 2 devices/);
+      assert.equal((await heartbeat(solo.version)).members.length, 2);
+      console.log('Switching to a private event removed the browser from the shared event until it returned.');
       await request(path+'/members/'+current(saved).access.memberId,'DELETE',owner.token,undefined,204);
       await until('access ended',async () => (await nodes()).some(n => nameOf(n).includes('Event unavailable')));
       console.log('Published browser joined by invitation, received a budget, sent a note and locked after revocation.');

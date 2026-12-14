@@ -1,5 +1,6 @@
 // Shared by the production Durable Object and the loopback integration fixture.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createPresence } from './presence.mjs';
 
 const secret = () => randomBytes(32).toString('base64url');
 const digest = value => createHash('sha256').update(value).digest();
@@ -164,6 +165,35 @@ function registerDevice(db, device, { plan, invite }) {
   });
 }
 
+function changeListeners() {
+  const listeners = new Map();
+  let count = 0;
+  function notify(eventId) {
+    for (const resume of listeners.get(eventId) ?? []) resume();
+  }
+  function wait(eventId, signal, milliseconds) {
+    const readers = listeners.get(eventId) ?? new Set();
+    check(readers.size < 128 && count < 1024, 429, 'Too many listeners');
+    listeners.set(eventId, readers);
+    return new Promise(resolve => {
+      const timer = setTimeout(resume, milliseconds);
+      function resume() {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', resume);
+        readers.delete(resume);
+        count--;
+        if (!readers.size) listeners.delete(eventId);
+        resolve();
+      }
+      readers.add(resume);
+      count++;
+      signal.addEventListener('abort', resume, { once: true });
+      if (signal.aborted) resume();
+    });
+  }
+  return { notify, wait };
+}
+
 export function makeService(db, createKey, origin) {
   if (!isSecret(createKey)) throw new Error('Host not configured');
   const adminHash = digest(createKey);
@@ -171,29 +201,9 @@ export function makeService(db, createKey, origin) {
     throw new Error('Invalid web origin');
   }
   setup(db);
-
-  const listeners = new Map();
-  function notify(eventId) {
-    for (const resume of listeners.get(eventId) ?? []) resume();
-  }
-  function waitForChange(eventId, signal, seconds) {
-    const readers = listeners.get(eventId) ?? new Set();
-    check(readers.size < 128, 429, 'Too many listeners');
-    listeners.set(eventId, readers);
-    return new Promise(resolve => {
-      const timer = setTimeout(resume, seconds * 1000);
-      function resume() {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', resume);
-        readers.delete(resume);
-        if (!readers.size) listeners.delete(eventId);
-        resolve();
-      }
-      readers.add(resume);
-      signal.addEventListener('abort', resume, { once: true });
-      if (signal.aborted) resume();
-    });
-  }
+  const plans = changeListeners();
+  const people = changeListeners();
+  const presence = createPresence(people.notify);
 
   async function dispatch(request, headers) {
     const send = (status, body) => body === undefined
@@ -223,7 +233,7 @@ export function makeService(db, createKey, origin) {
       return send(201, registerDevice(db, deviceName(device), { invite }));
     }
 
-    const route = /^\/v1\/events\/([a-z0-9-]+)(?:\/(invites|members)(?:\/([a-z0-9-]+))?)?$/.exec(pathname);
+    const route = /^\/v1\/events\/([a-z0-9-]+)(?:\/(invites|members|presence)(?:\/([a-z0-9-]+))?)?$/.exec(pathname);
     check(route, 404, 'Unavailable');
     const [, eventId, action, target] = route;
     const hash = tokenHash(authorization(request));
@@ -236,13 +246,47 @@ export function makeService(db, createKey, origin) {
     const member = authorize();
     const current = () => first(db, 'SELECT revision FROM events WHERE id = ?', eventId).revision;
 
+    if (action === 'presence') {
+      const validSession = value => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
+      if (method === 'DELETE' && target) {
+        check(validSession(target));
+        presence.leave(eventId, member.id, target);
+        return send(204);
+      }
+      check(method === 'POST' && !target, 404, 'Unavailable');
+      const { session, after, wait = 0 } = await readBody(request, 4096);
+      check(validSession(session) && Number.isInteger(wait) && wait >= 0 && wait <= 20 &&
+        (after === undefined || (typeof after === 'string' && after.length <= 128)));
+      authorize(); // A slow upload may have outlived its membership.
+      const status = presence.refresh(eventId, member.id, session);
+      check(status !== 'full', 429, 'Too many active sessions');
+      const deadline = Date.now() + wait * 1000;
+      let roster = presence.current(eventId);
+      while (status === 'active' && after === roster.version && !request.signal.aborted) {
+        const remaining = Math.min(deadline, roster.expires) - Date.now();
+        if (remaining <= 0) break;
+        await people.wait(eventId, request.signal, remaining);
+        authorize();
+        roster = presence.current(eventId);
+      }
+      // Bind only active IDs. Never expose inactive members to editors.
+      const placeholders = roster.ids.map(() => '?').join(',');
+      const rows = !roster.ids.length ? [] : db.exec(
+        'SELECT id,name,owner FROM members WHERE event_id = ? AND id IN (' + placeholders + ') ORDER BY rowid',
+        eventId, ...roster.ids);
+      return send(200, {
+        version: roster.version,
+        members: [...rows].map(({ id, name, owner }) => ({ id, name, owner: !!owner })),
+      });
+    }
+
     if (action === undefined && method === 'GET') {
       const after = Number(searchParams.get('after') ?? 0);
       const wait = Number(searchParams.get('wait') ?? 0);
       check(Number.isSafeInteger(after) && after >= 0 &&
         Number.isInteger(wait) && wait >= 0 && wait <= 25);
       if (wait && current() === after) {
-        await waitForChange(eventId, request.signal, wait);
+        await plans.wait(eventId, request.signal, wait * 1000);
         if (request.signal.aborted) return send(204);
         authorize(); // The member may have been revoked while listening.
       }
@@ -265,7 +309,7 @@ export function makeService(db, createKey, origin) {
         return next;
       });
       if (!updated) return send(409, { revision: current(), plan: readPlan(db, eventId) });
-      notify(eventId);
+      plans.notify(eventId);
       return send(200, updated);
     }
 
@@ -275,7 +319,8 @@ export function makeService(db, createKey, origin) {
         DELETE FROM members WHERE event_id = ? AND id = ? AND owner = 0 RETURNING id
       `, eventId, target);
       check(removed, 404, 'Unavailable');
-      notify(eventId);
+      plans.notify(eventId);
+      presence.revoke(eventId, target);
       return send(204);
     }
 
@@ -307,7 +352,8 @@ export function makeService(db, createKey, origin) {
         check(current() === Number(searchParams.get('revision')), 409, 'New changes available');
       }
       db.exec('DELETE FROM events WHERE id = ?', eventId);
-      notify(eventId);
+      plans.notify(eventId);
+      presence.revoke(eventId);
       return send(204);
     }
     throw new RequestError(404, 'Unavailable');

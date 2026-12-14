@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../design.dart';
 import '../mobile.dart';
+import 'active_members.dart';
 import 'event_book.dart';
 import 'event_picker.dart';
 
@@ -21,6 +22,9 @@ class EventBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final event = book.active, store = event.store;
     final apple = isAppleMobile(context);
+    final width = MediaQuery.sizeOf(context).width;
+    final largeText = MediaQuery.textScalerOf(context).scale(12) >= 16;
+    final compact = event.shared && (largeText || !wide && width < 430);
     final manage = event.shared ? 'Manage access' : 'Share event';
     void share() => showEventPicker(context, book, sharing: true);
     return Material(
@@ -46,14 +50,14 @@ class EventBar extends StatelessWidget {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 48),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compact ? 4 : 10,
                           vertical: 4,
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (!wide) ...[
+                            if (!wide && !compact) ...[
                               const FlowerMark(size: 27),
                               const SizedBox(width: 9),
                             ],
@@ -82,11 +86,11 @@ class EventBar extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            const Icon(
+                            SizedBox(width: compact ? 2 : 6),
+                            Icon(
                               Icons.expand_more_rounded,
                               color: InkColors.plum,
-                              size: 20,
+                              size: compact ? 16 : 20,
                             ),
                           ],
                         ),
@@ -146,10 +150,7 @@ class EventBar extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(icon, size: 17, color: color, semanticLabel: label),
-                      if (wide ||
-                          MediaQuery.sizeOf(context).width >= 370 &&
-                              MediaQuery.textScalerOf(context).scale(12) <
-                                  16) ...[
+                      if (!compact && (wide || !largeText && width >= 370)) ...[
                         const SizedBox(width: 5),
                         ExcludeSemantics(
                           child: Text(
@@ -167,8 +168,12 @@ class EventBar extends StatelessWidget {
                 );
               },
             ),
-            if (wide) ...[
-              const SizedBox(width: 18),
+            if (event.shared) ...[
+              SizedBox(width: wide ? 12 : 4),
+              ActiveMembersButton(book: book, wide: wide),
+            ],
+            if (wide && !compact) ...[
+              SizedBox(width: event.shared ? 8 : 18),
               FilledButton.tonalIcon(
                 onPressed: share,
                 icon: const Icon(Icons.group_add_outlined, size: 18),

@@ -18,6 +18,18 @@ If your host includes the web app, send your partner the site address and a fres
 
 Keep using the same icon or browser profile. A different browser or a fresh install may need its own invitation. Avoid private browsing sessions for an event you want to keep. If your phone has the native app installed, you can join there directly.
 
+## See who has an event open
+
+Open a shared event and tap the initials beside its sync status. **Active now** lists the devices currently viewing that event and updates while the panel is open. Both owners and editors can see the list. **You** marks your current device. Owners can also see **Active now** beside devices in **Manage access**.
+
+| Shared event on a phone | Active now |
+| --- | --- |
+| <img src="images/active-event.png" alt="Two overlapping initials next to the cloud icon in a sample event" width="265"> | <img src="images/active-now.png" alt="The same event with the list of two active devices open" width="265"> |
+
+Choose a recognizable device name such as “Sam’s phone” when sharing or joining. Each device has its own name, so the same person can appear twice if they open the event on two devices. Multiple tabs using the same membership count once.
+
+Switching events or hiding the app ends that window’s session. A device that loses its connection or closes unexpectedly may stay visible for up to 45 seconds. **Active now** means the event is open on screen. Everafter does not track typing, record an activity history or include presence in backups. Older versions can still sync edits. Update or reload the app on each device for it to appear in the list.
+
 ## Edit together
 
 The Cloudflare host stays available when the owner's Mac is asleep or off. Both devices can connect over the internet without a VPN. Keep the app open to see saved changes. An open form can delay incoming edits until you close it.

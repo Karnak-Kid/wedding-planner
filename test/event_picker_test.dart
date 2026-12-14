@@ -92,6 +92,8 @@ class _SharingBook extends ChangeNotifier implements EventBook {
     const EventMember('a', 'Alex', true),
     const EventMember('b', 'Sam', false),
   ];
+  @override
+  List<EventMember>? activeNow;
   bool pending = false;
   bool? keptLocal;
   void syncState(EventSync status) {
@@ -144,6 +146,12 @@ void main() {
         () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
       );
       await _open(tester, book, sharing: true);
+      expect(find.text('Editor · Active now'), findsNothing);
+      book.activeNow = [book.members.last];
+      book.syncState(EventSync.live);
+      await tester.pumpAndSettle();
+      expect(find.text('Editor · Active now'), findsOneWidget);
+      expect(find.text('Owner · Active now'), findsNothing);
       await _tap(tester, find.text('Create invite'));
       expect(copied, isNull);
       expect(find.text('EV1.test'), findsNothing);

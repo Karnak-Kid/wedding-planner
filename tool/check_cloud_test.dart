@@ -39,6 +39,16 @@ void main() {
     try {
       final invite = await owner.invite();
       await editor.join(code: invite.code, device: 'Test editor');
+      await until(
+        () => owner.activeNow?.length == 2 && editor.activeNow?.length == 2,
+      );
+      expect(owner.activeNow!.singleWhere((m) => !m.owner).name, 'Test editor');
+      expect(editor.activeNow!.singleWhere((m) => m.owner).name, 'Test owner');
+      editor.visible(false);
+      await until(() => owner.activeNow?.length == 1);
+      expect(editor.activeNow, isNull);
+      editor.visible(true);
+      await until(() => owner.activeNow?.length == 2);
       expect(editor.active.store.budget, 50);
       await expectLater(
         third.join(code: invite.code, device: 'Test third device'),
@@ -60,6 +70,8 @@ void main() {
       final members = (await owner.people()).members;
       await owner.revoke(members.singleWhere((m) => !m.owner).id);
       await until(() => editor.active.status == EventSync.denied);
+      await until(() => owner.activeNow?.length == 1);
+      expect(editor.activeNow, isNull);
     } finally {
       await owner.stopSharing();
     }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart';
 
@@ -9,6 +10,7 @@ import 'merge.dart';
 
 export 'event_api.dart' show EventFailure;
 
+part 'event_presence.dart';
 part 'event_sync.dart';
 
 enum EventSync {
@@ -30,6 +32,8 @@ class EventInvite {
 
 class EventMember {
   const EventMember(this.id, this.name, this.owner);
+  factory EventMember._read(Json m) =>
+      EventMember(m['id'] as String, m['name'] as String, m['owner'] as bool);
   final String id, name;
   final bool owner;
 }
@@ -128,13 +132,20 @@ class EventBook extends ChangeNotifier {
   Future<void> _tail = Future.value();
   bool _closed = false, _paused = false, _editing = false;
   bool _libraryFormat = false;
+  bool _visible = true;
+  _PresenceSession? _presence;
+
+  /// Only for the event on screen. Null while the roster is unavailable.
+  List<EventMember>? get activeNow => _presence?.members;
+  String? get currentMemberId => active._record.access?.memberId;
 
   static Future<EventBook> open({
     required String? raw,
     required PlanWriter write,
     String? ownerSetup,
+    bool visible = true,
   }) async {
-    final book = EventBook._(write);
+    final book = EventBook._(write).._visible = visible;
     final data = raw == null ? null : jsonDecode(raw) as Json;
     if (data == null || data['version'] == 1) {
       final plan = data == null
@@ -178,6 +189,7 @@ class EventBook extends ChangeNotifier {
     for (final entry in book._events) {
       book._schedule(entry);
     }
+    book._syncPresence();
     return book;
   }
 
@@ -232,7 +244,30 @@ class EventBook extends ChangeNotifier {
   }
 
   void _notify() {
-    if (!_closed) notifyListeners();
+    if (_closed) return;
+    _syncPresence();
+    notifyListeners();
+  }
+
+  // Other events still receive saved edits in the background. Only the
+  // selected, visible event gets a presence session.
+  void _syncPresence() {
+    final access =
+        _visible &&
+            !_paused &&
+            !active._record.denied &&
+            active.status != EventSync.offline
+        ? active._record.access
+        : null;
+    if (identical(_presence?.access, access)) return;
+    _presence?.close();
+    _presence = access == null ? null : _PresenceSession(access, _notify);
+  }
+
+  void visible(bool value) {
+    if (_closed || _visible == value) return;
+    _visible = value;
+    _notify();
   }
 
   Future<void> _edited(EventEntry entry, String plan) => _serial(() async {
@@ -453,7 +488,7 @@ class EventBook extends ChangeNotifier {
         .call('GET', '${a.path}/members', token: a.token))!;
     return EventPeople([
       for (final m in (data['members'] as List).cast<Json>())
-        EventMember(m['id'] as String, m['name'] as String, m['owner'] as bool),
+        EventMember._read(m),
     ], data['pending'] as bool);
   }
 
@@ -602,6 +637,7 @@ class EventBook extends ChangeNotifier {
   void pause(bool value) {
     if (_paused == value) return;
     _paused = value;
+    _notify();
     for (final entry in _events) {
       if (value) {
         entry._cancel();
@@ -626,6 +662,8 @@ class EventBook extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    _presence?.close();
+    _presence = null;
     for (final entry in _events) {
       entry._cancel();
     }

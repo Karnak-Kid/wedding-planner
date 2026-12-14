@@ -80,6 +80,7 @@ Future<_Host> _startHost({Directory? previous}) async {
 class _Device {
   late EventBook book;
   String disk = PlannerStore().exportJson();
+  int writes = 0;
   bool rejectWrites = false;
   PlannerStore get plan => book.active.store;
   EventSync get status => book.active.status;
@@ -89,6 +90,7 @@ class _Device {
       raw: disk,
       write: (value) async {
         if (rejectWrites) throw const FileSystemException('Storage full');
+        writes++;
         disk = value;
       },
     );
@@ -129,6 +131,17 @@ class _Device {
       'the host to acknowledge the save',
     );
   }
+
+  /// Match membership IDs, never display names or local event IDs.
+  Future<void> sees(List<_Device> devices) async {
+    final ids = {for (final device in devices) device.book.currentMemberId!};
+    await until(() {
+      final now = book.activeNow;
+      return now != null &&
+          now.length == ids.length &&
+          now.map((member) => member.id).toSet().containsAll(ids);
+    }, 'the ${ids.length} active event members');
+  }
 }
 
 Future<_Device> _install() async {
@@ -167,6 +180,134 @@ void main() {
       final invite = await owner.book.invite();
       await partner.book.join(code: invite.code, device: 'Sam on iPhone');
     }
+
+    test('presence updates while editing without saving the plan', () async {
+      await owner.sees([owner]);
+      final initialPlan = owner.plan.exportJson();
+      final ownerWrites = owner.writes;
+      owner.book.editing(true);
+      await join();
+      final partnerWrites = partner.writes;
+      await owner.sees([owner, partner]);
+      await partner.sees([owner, partner]);
+      for (final device in [owner, partner]) {
+        final active = device.book.activeNow!;
+        expect(active.singleWhere((m) => m.owner).name, 'Alex on Mac');
+        expect(active.singleWhere((m) => !m.owner).name, 'Sam on iPhone');
+      }
+
+      partner.book.visible(false);
+      expect(partner.book.activeNow, isNull);
+      await owner.sees([owner]);
+      partner.book.visible(true);
+      await owner.sees([owner, partner]);
+      await partner.sees([owner, partner]);
+      partner.book.pause(true);
+      expect(partner.book.activeNow, isNull);
+      await owner.sees([owner]);
+      partner.book.pause(false);
+      await owner.sees([owner, partner]);
+      await partner.sees([owner, partner]);
+      owner.book.editing(false);
+      expect(owner.writes, ownerWrites);
+      expect(partner.writes, partnerWrites);
+      expect(owner.plan.exportJson(), initialPlan);
+      expect(partner.plan.exportJson(), initialPlan);
+    });
+
+    test('presence follows the open event and never crosses events', () async {
+      await join();
+      await partner.sees([owner, partner]);
+      final reception = owner.book.active;
+      final receptionMember = owner.book.currentMemberId;
+      await owner.book.select(owner.book.events.first.id);
+      expect(owner.book.currentMemberId, isNull);
+      expect(owner.book.activeNow, isNull);
+      await partner.sees([partner]);
+
+      final third = await _install();
+      await owner.book.create(name: 'Birthday', budget: 350);
+      await owner.book.share(device: 'Alex on Mac');
+      expect(owner.book.currentMemberId, isNot(receptionMember));
+      await third.book.join(
+        code: (await owner.book.invite()).code,
+        device: 'Casey',
+      );
+      await owner.sees([owner, third]);
+      await third.sees([owner, third]);
+      await partner.sees([partner]);
+
+      await owner.book.select(reception.id);
+      expect(owner.book.currentMemberId, receptionMember);
+      await owner.sees([owner, partner]);
+      await partner.sees([owner, partner]);
+      await third.sees([third]);
+      await partner.book.leave();
+      await owner.sees([owner]);
+      expect(partner.book.activeNow, isNull);
+    });
+
+    test(
+      'two sessions for one device retain a single active membership',
+      () async {
+        await join();
+        await owner.sees([owner, partner]);
+        final member = partner.book.currentMemberId;
+        final second = _Device()..disk = partner.disk;
+        await second.open();
+        try {
+          expect(second.book.currentMemberId, member);
+          await second.sees([owner, partner]);
+          await owner.sees([owner, partner]);
+          // Close only one session, then force the owner to get a fresh list.
+          partner.book.visible(false);
+          owner.book.visible(false);
+          await second.sees([second]);
+          owner.book.visible(true);
+          await owner.sees([owner, second]);
+          await second.sees([owner, second]);
+        } finally {
+          second.book.dispose();
+        }
+        await owner.sees([owner]);
+        await partner.restart();
+        expect(partner.book.currentMemberId, member);
+        await owner.sees([owner, partner]);
+        await partner.sees([owner, partner]);
+        expect((await owner.book.people()).members, hasLength(2));
+      },
+    );
+
+    test(
+      'revocation removes active sessions even for identically named devices',
+      () async {
+        await join();
+        final third = await _install();
+        await third.book.join(
+          code: (await owner.book.invite()).code,
+          device: 'Sam on iPhone',
+        );
+        await owner.sees([owner, partner, third]);
+        await partner.sees([owner, partner, third]);
+        await third.sees([owner, partner, third]);
+        expect(owner.book.activeNow!, hasLength(3));
+        await owner.book.revoke(partner.book.currentMemberId!);
+        await partner.until(
+          () => partner.status == EventSync.denied,
+          'revocation',
+        );
+        expect(partner.book.activeNow, isNull);
+        await owner.sees([owner, third]);
+        await third.sees([owner, third]);
+        await owner.book.stopSharing();
+        expect(owner.book.activeNow, isNull);
+        await third.until(
+          () => third.status == EventSync.denied,
+          'sharing to end',
+        );
+        expect(third.book.activeNow, isNull);
+      },
+    );
 
     test('two devices edit all five tools without a manual refresh', () async {
       await join();
@@ -368,6 +509,8 @@ void main() {
 
     test('both devices queue offline edits through a real host outage', () async {
       await join();
+      await owner.sees([owner, partner]);
+      await partner.sees([owner, partner]);
       await host.stop();
       partner.plan.saveNote(_note('Written offline'));
       owner.plan.setBudget(8250, 'USD');
@@ -378,6 +521,7 @@ void main() {
           'a connection failure',
         );
         expect(device.plan.storageError, isNull);
+        expect(device.book.activeNow, isNull);
       }
 
       // The server has a new port, but retains its pinned certificate and data.
@@ -387,6 +531,8 @@ void main() {
       await partner.book.updateAddress(owner.book.hostUrl!);
       await partner.uploaded();
       await owner.until(() => owner.plan.notes.isNotEmpty, 'the offline note');
+      await owner.sees([owner, partner]);
+      await partner.sees([owner, partner]);
       expect(partner.plan.budget, 8250);
       expect(owner.plan.notes.single.body, 'Written offline');
       expect(partner.plan.exportJson(), owner.plan.exportJson());

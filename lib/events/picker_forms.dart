@@ -230,7 +230,8 @@ class _AccessFormState extends State<_AccessForm> {
           decoration: InputDecoration(
             labelText: 'Device name',
             hintText: 'Sam’s phone',
-            helperText: 'This name appears in the event’s access list.',
+            helperText:
+                'Others in this event see this name when you have it open.',
             helperMaxLines: 4,
             counterText: '',
             errorText: _nameError,

@@ -43,16 +43,24 @@ class _EverafterBootstrapState extends State<EverafterBootstrap>
   late Future<EventBook> _plan;
   EventBook? _book;
   PlannerStore? _temporary;
+  bool _visible(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
   Future<EventBook> _load() async {
     final book = await EventBook.open(
       raw: await loadPlan(),
       write: writePlan,
       ownerSetup: await readHostSetup(),
+      visible: _visible(WidgetsBinding.instance.lifecycleState),
     );
     if (!mounted) {
       book.dispose();
     } else {
       _book = book;
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state != null) didChangeAppLifecycleState(state);
     }
     return book;
   }
@@ -66,6 +74,7 @@ class _EverafterBootstrapState extends State<EverafterBootstrap>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _book?.visible(_visible(state));
     _book?.pause(
       state == AppLifecycleState.paused || state == AppLifecycleState.detached,
     );
@@ -134,7 +143,9 @@ class _EditorObserver extends NavigatorObserver {
   final EventBook book;
   @override
   void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
-    book.editing(!topRoute.isFirst);
+    book.editing(
+      !topRoute.isFirst && topRoute.settings.name != 'event-presence',
+    );
   }
 }
 

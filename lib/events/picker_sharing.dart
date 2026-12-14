@@ -292,6 +292,9 @@ class _MembersState extends State<_Members> {
   Widget build(BuildContext context) {
     final invite = _invite;
     final pending = _people?.pending == true;
+    final active = {
+      for (final m in widget.book.activeNow ?? const <EventMember>[]) m.id,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -367,7 +370,12 @@ class _MembersState extends State<_Members> {
                 for (final member in _people!.members)
                   ListTile(
                     title: Text(member.name),
-                    subtitle: Text(member.owner ? 'Owner' : 'Editor'),
+                    subtitle: Text(
+                      [
+                        member.owner ? 'Owner' : 'Editor',
+                        if (active.contains(member.id)) 'Active now',
+                      ].join(' · '),
+                    ),
                     trailing: member.owner
                         ? null
                         : IconButton(

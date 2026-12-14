@@ -12,6 +12,8 @@ To plan together, open the event and choose **Share event**. On a configured dev
 
 Installing Everafter gives someone no access to your events. Only the selected event syncs with the invited device. See [Sharing and host setup](docs/sharing.md) for owner setup, offline edits, removing access, and Cloudflare deployment.
 
+Select the initials at the top of a shared event to see [who has it open](docs/sharing.md#see-who-has-an-event-open). **Active now** shows the device names chosen when sharing or joining. Both owners and editors can see this list.
+
 ## Start planning
 
 1. Open **Budget**. Select a venue card to see its projected total, cost per guest, and itemized estimate. The three starter options have labeled example prices.
