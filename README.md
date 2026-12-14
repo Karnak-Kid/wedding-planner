@@ -63,25 +63,35 @@ Phone-sized layouts use bottom navigation, compact comparison cards, and a calen
 
 ## Get running
 
-The project was developed with **Flutter 3.50.3 and Dart 3.14.3**. See the [Flutter installation instructions](https://docs.flutter.dev/install) for a new development machine. If Flutter reports that it cannot create plugin symlinks on a Windows development machine, enable Windows Developer Mode before building from source.
+All six targets share the app version in [pubspec.yaml](pubspec.yaml) and the dependency versions in [pubspec.lock](pubspec.lock). Use **Flutter 3.50.3 and Dart 3.14.3** to match CI. See the [Flutter installation instructions](https://docs.flutter.dev/install) for a new machine. From the project root, run `flutter pub get --enforce-lockfile` and `flutter devices`.
 
-On this Windows development machine the 1.9.2 executable is in `build/windows-1.9.2/x64/runner/Release`. To give someone the app or an update, send `build/distributions/Everafter-Windows-x64.zip`. Have them close Everafter, extract the entire new ZIP to a folder, and launch its `everafter.exe`. Keep the DLLs and data folder alongside it. Under the same Windows account, every release reads the saved plan from `%APPDATA%\Everafter\plan.json`. The portable ZIP does not include anyone’s personal plan.
+### macOS and iOS
 
-A project-local SDK is available under `.tooling/flutter` in this workspace. To run from source in PowerShell with that SDK:
-
-```powershell
-$env:PUB_CACHE = "$PWD\.tooling\pub-cache"
-.\.tooling\flutter\bin\flutter.bat pub get
-.\.tooling\flutter\bin\flutter.bat run -d windows
-```
-
-With Flutter installed on your PATH, use:
+Install Xcode, complete its first launch, and install an iOS simulator runtime in Xcode Settings → Components. The Apple runners use Swift Package Manager. If you installed Flutter in the optional, untracked `.tooling/flutter` directory, set these variables in your shell before running Flutter commands.
 
 ```sh
-flutter pub get
-flutter devices
-flutter run -d chrome
+export PATH="$PWD/.tooling/flutter/bin:$PATH"
+export PUB_CACHE="$PWD/.tooling/pub-cache"
 ```
+
+Run `flutter run -d macos` for development. To open a standalone local Mac build, use the following commands.
+
+```sh
+flutter build macos --release
+open build/macos/Build/Products/Release/Everafter.app
+```
+
+To test on iOS, run `open -a Simulator` and then `flutter devices`. Use the simulator's name or ID with `flutter run -d`, for example `flutter run -d "iPhone 17 Pro"`. For a physical iPhone, open `ios/Runner.xcworkspace` in Xcode, select the Runner target and choose your team under **Signing & Capabilities**. Enable Developer Mode on the phone, connect it, and select it as the run destination. An unsigned build alone cannot be installed on an iPhone.
+
+### Windows
+
+Run `flutter run -d windows`. For a project-local SDK in PowerShell, set `$env:PUB_CACHE = "$PWD\.tooling\pub-cache"` and use `.\.tooling\flutter\bin\flutter.bat` in place of `flutter`. If Flutter cannot create plugin symlinks, enable Windows Developer Mode.
+
+For a portable release, zip the entire `build/windows/x64/runner/Release` folder. Close Everafter, extract the new folder, and launch `everafter.exe` with its DLLs and data folder alongside it. Updates under the same Windows account keep the plan in `%APPDATA%\Everafter\plan.json`, separate from the portable ZIP.
+
+### Web
+
+Run `flutter run -d chrome` for development.
 
 For a local web preview after compilation, run the following from the project root and open [the preview](http://127.0.0.1:8765/). Stop the server with Ctrl+C. The port can be changed by passing a different number to the script.
 
@@ -96,12 +106,12 @@ dart tool/serve.dart 8765
 | --- | --- | --- |
 | Web | `flutter build web --release --no-web-resources-cdn` | Serve the contents of `build/web` from a static web host. |
 | Windows x64 | `flutter build windows --release` | Build on Windows with Visual Studio C++ tooling. Distribute the entire Release directory. |
-| macOS | `flutter build macos --release` | Build on macOS with Xcode. Signing and notarization are needed for standard distribution. |
+| macOS | `flutter build macos --release` | Targets macOS 12 and later. Use Xcode for signing and notarization before distribution. |
 | Linux | `flutter build linux --release` | Build on Linux with GTK 3 development headers, clang, CMake, Ninja, and pkg-config. |
-| Android | `flutter build apk --debug` | Build with the Android SDK and a compatible JDK. The APK is under `build/app/outputs/flutter-apk`. Configure your own release signing for distribution. |
-| iOS | `flutter build ios --release --no-codesign` | Compile on macOS with Xcode. For device or App Store distribution, configure your team and signing, then archive in Xcode. |
+| Android | `flutter build apk --debug` | Use JDK 17, Android SDK 36 and NDK 28.2.13676358. The APK is under `build/app/outputs/flutter-apk`. Configure your own release signing for distribution. |
+| iOS | `flutter build ios --release --no-codesign` | Targets iOS 15 and later. Compile on macOS with Xcode. Configure signing before device or App Store distribution. |
 
-The project includes native runners for all six platforms. The Windows and web release builds were produced on this machine. The [CI workflow](.github/workflows/check.yml) defines native build checks for all platforms. It does not publish releases.
+The [CI workflow](.github/workflows/check.yml) builds all six targets, runs the native planner test on the desktop runners and mobile simulators or emulators, and checks the web build in Chrome. It does not publish releases.
 
 ## Data and privacy
 
@@ -121,6 +131,8 @@ Ordinary updates keep using the existing save location. On the web, reopen the s
 flutter analyze --no-pub
 flutter test --no-pub
 ```
+
+Run `flutter test --no-pub integration_test/planner_test.dart -d macos` to check native startup, all five tools, and reopening the saved plan. Substitute `windows`, `linux`, or the ID of a disposable simulator or emulator on its host. Use a test device without personal data because Flutter can uninstall the mobile app after the test.
 
 After building the web release, run `node tool/check_web_guests.mjs` to verify guest entry, headcounts, CSV downloads and imports. Run `node tool/check_web_guest_reorder.mjs` to check mouse and touch dragging, exported order, and the order after reopening the planner. Run `node tool/check_web_spelling.mjs` for right-click corrections. These checks use temporary Chrome profiles and sample plans. Set `CHROME_EXECUTABLE` if Chrome is installed in a custom location.
 

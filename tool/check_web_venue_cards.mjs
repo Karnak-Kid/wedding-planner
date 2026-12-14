@@ -55,7 +55,8 @@ async function checkVenues({before, chrome, profile, cmd, plan, nodes, nameOf,
       const {card, action} = await controls(venue, venue === withPhoto);
       const name = nameOf(card);
       assert(!/\boption\s*\d+\b|\bunselected\b/i.test(name), 'Unexpected venue label: ' + name);
-      assert.equal(/\bSelected\b/.test(name), venue === active, 'Only the active card should have a Selected badge');
+      assert.equal(/\bSelected\b/.test(name), venue === active,
+        'Only ' + active + ' should have a Selected badge. Found: ' + name);
       assert(/Sample prices/i.test(name), 'The example price disclosure should remain on the card');
       const {node: {attributes}} = await cmd('DOM.describeNode', {backendNodeId: card.backendDOMNodeId});
       assert.equal(attributes[attributes.indexOf('aria-current') + 1], String(venue === active),
@@ -75,6 +76,9 @@ async function checkVenues({before, chrome, profile, cmd, plan, nodes, nameOf,
     const [x, y, w, h] = await rect((await controls(name, hasPhoto)).card);
     await click(x + w * 0.47, y + h * 0.74);
     await until('selected venue saved: ' + name, async () => (await plan()).selectedOptionId === id(name));
+    // Saving to localStorage can precede the frame updating the card labels.
+    await until('selected badge for ' + name, async () =>
+      /\bSelected\b/.test(nameOf((await controls(name, hasPhoto)).card)));
   }
   async function pick(name, file, oldPhoto) {
     chrome.events.set(tag, null);

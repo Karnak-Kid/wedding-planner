@@ -1,17 +1,24 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
-Future<File> _plan() async {
-  final env = Platform.environment;
+Future<File> _plan() =>
+    planFileFor(Platform.operatingSystem, Platform.environment);
+
+@visibleForTesting
+Future<File> planFileFor(String os, Map<String, String> env) async {
   late final String root;
-  if (Platform.isAndroid || Platform.isIOS) {
-    root = (await const MethodChannel('studio.everafter/storage')
-        .invokeMethod<String>('directory'))!;
-  } else if (Platform.isWindows) {
+  if (os == 'android' || os == 'ios' || os == 'macos') {
+    // Ask the host for its app container. HOME can point outside the sandbox.
+    const storage = MethodChannel('studio.everafter/storage');
+    final directory = await storage.invokeMethod<String>('directory');
+    if (directory == null || directory.isEmpty) {
+      throw const FileSystemException('Missing application storage directory');
+    }
+    root = directory;
+  } else if (os == 'windows') {
     root = env['APPDATA']!;
-  } else if (Platform.isMacOS) {
-    root = "${env['HOME']!}/Library/Application Support";
   } else {
     root = env['XDG_DATA_HOME']?.isNotEmpty == true
         ? env['XDG_DATA_HOME']!

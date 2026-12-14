@@ -153,7 +153,11 @@ class _PlannerShellState extends State<PlannerShell> {
     final store = widget.store;
     return LayoutBuilder(
       builder: (context, box) {
-        final desktop = box.maxWidth >= 820;
+        // A landscape phone can be wide but too short for the sidebar.
+        final insets = MediaQuery.paddingOf(context);
+        final desktop =
+            box.maxWidth - insets.horizontal >= 820 &&
+            box.maxHeight - insets.vertical >= 480;
         return Scaffold(
           bottomNavigationBar: desktop
               ? null

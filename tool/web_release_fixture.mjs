@@ -147,6 +147,14 @@ async function openSamplePlan(chrome, url) {
   async function clickControl(role, label) {
     const [x, y, w, h] = await box(role, label);
     await click(x + w / 2, y + h / 2);
+    if (role === 'textbox') {
+      // Chrome can focus the accessibility node before Flutter attaches its
+      // editor. Wait for that frame before sending Input.insertText.
+      await until('focused editor for ' + label, () => evaluate(
+        '!!document.querySelector("input:focus, textarea:focus")'));
+      await cmd('Runtime.evaluate', { awaitPromise: true,
+        expression: 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))' });
+    }
   }
   await cmd('Runtime.enable'); await cmd('Page.enable'); await cmd('Accessibility.enable');
   await cmd('Emulation.setDeviceMetricsOverride', { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false });

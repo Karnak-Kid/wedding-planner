@@ -27,7 +27,7 @@ async function checkGuests({ chrome, profile, cmd, evaluate, plan, nodes, nameOf
   async function importFile(file) {
     chrome.events.set(chooser, null);
     await button(/^Import CSV$/);
-    const event = await until('CSV file chooser', () => chrome.events.get(chooser));
+    const event = await until('CSV file chooser for ' + path.basename(file), () => chrome.events.get(chooser));
     assert.equal(event.mode, 'selectSingle');
     assert(event.backendNodeId, 'Expected a file input for CSV import');
     await cmd('DOM.setFileInputFiles', { backendNodeId: event.backendNodeId, files: [file] });
@@ -72,6 +72,9 @@ async function checkGuests({ chrome, profile, cmd, evaluate, plan, nodes, nameOf
       const headings = tree.filter(n => n.role?.value === 'heading').map(nameOf);
       const names = tree.map(nameOf);
       assert(!names.some(label => /^(Bride|Groom), \d+ guests?$/.test(label)), 'Side counts should not also appear in the top summary');
+      // The requested heading already exists before the phone filter applies.
+      // Wait until the opposite side disappears from the accessibility tree.
+      if (side && headings.some(h => h.startsWith(side === 'groom' ? 'Bride’s list' : 'Groom’s list'))) return false;
       return expected.every(label => headings.includes(label)) && summaryButton(tree, fullView, total);
     });
   }
@@ -298,6 +301,7 @@ async function checkGuests({ chrome, profile, cmd, evaluate, plan, nodes, nameOf
   // Both rows below carry the ID of an unrelated groom. The bride's existing
   // guest is updated and a distinct same-name guest is added on the other side.
   await cmd('Emulation.setDeviceMetricsOverride', {width: 1440, height: 950, deviceScaleFactor: 1, mobile: false});
+  await showCounts(9, 7);
   const legacyFile = path.join(profile, 'legacy-export.csv');
   const unrelated = restored.guests.find(g => g.name === 'Omar Ahmed');
   const oldBride = restored.guests.find(g => g.name === 'Nora Hassan');

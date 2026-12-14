@@ -1,7 +1,7 @@
 name: everafter
 description: A local-first wedding budget, guest list, calendar, and notebook.
 publish_to: none
-version: 1.9.2+19
+version: 1.9.3+20
 environment:
   sdk: ^3.14.3
 dependencies:
@@ -13,6 +13,8 @@ dependencies:
   image: ^4.13.1
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
 flutter:
