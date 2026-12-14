@@ -225,7 +225,7 @@ class _BudgetPageState extends State<BudgetPage> {
         await _confirmDelete(
           context,
           option.name,
-          'This will remove the wedding option and its line items.',
+          'This will remove this option and its line items.',
         )) {
       if (mounted) store.deleteOption(option.id);
     }
@@ -313,7 +313,7 @@ class _BudgetPageState extends State<BudgetPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 MobilePageHeading(
-                  title: 'Wedding budget',
+                  title: 'Event budget',
                   action: 'Add option',
                   onPressed: () => _editOption(context),
                 ),
@@ -467,7 +467,7 @@ class _TitleBlock extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text('Wedding budget', style: titleStyle(42).copyWith(height: 1.05)),
+      Text('Event budget', style: titleStyle(42).copyWith(height: 1.05)),
       const SizedBox(height: 7),
       const Text(
         'Explore the possibilities and see how each celebration adds up.',
@@ -1602,9 +1602,7 @@ class _OptionEditorState extends State<_OptionEditor> {
 
   @override
   Widget build(BuildContext context) => _EditorFrame(
-    title: widget.original == null
-        ? 'New wedding option'
-        : 'Edit wedding option',
+    title: widget.original == null ? 'New event option' : 'Edit event option',
     submit: widget.original == null ? 'Create option' : 'Save changes',
     onSave: _save,
     children: [
@@ -1850,7 +1848,7 @@ class _BudgetEditorState extends State<_BudgetEditor> {
 
   @override
   Widget build(BuildContext context) => _EditorFrame(
-    title: 'Wedding budget target',
+    title: 'Event budget target',
     submit: 'Save budget',
     onSave: _save,
     children: [

@@ -1,6 +1,6 @@
 # Everafter on iOS and Android
 
-The review covered comparing venues, checking upcoming commitments, taking notes and building a guest list. Both phone apps use the same plan and backup format. Each device saves its own local copy.
+The review covered comparing venues, checking upcoming commitments, taking notes and building a guest list. Both phone apps use the same plan and backup format. Each device saves its own local event library. [Shared events](sharing.md) also sync with invited devices.
 
 | iPhone budget | Android calendar |
 | --- | --- |
@@ -11,6 +11,7 @@ The review covered comparing venues, checking upcoming commitments, taking notes
 | Area | Friction on a phone | Current behavior |
 | --- | --- | --- |
 | Navigation | The workspace header and controls took space from the plan. | A compact header shows save status and settings. Tabs retain position. A second tap scrolls the current tool to the top. |
+| Events | Switching plans required replacing the current one. | **My events** opens a list with actions to create or join an event. The person-plus icon opens sharing and access controls. |
 | Budget | Reading costs required scrolling past every venue. | The total, target and progress sit above one horizontal row of venues. Swiping browses. Tapping selects. A menu also provides direct access to any venue. |
 | Calendar | The full month pushed the selected day out of view. | Week opens with the selected agenda and upcoming entries. Swipes move by the current interval. Day includes hourly slots and Month gives an overview. |
 | To-dos and notes | Multi-column cards and descriptions crowded the first screen. | Grouped rows expose due dates, completion and note previews. Filters show task counts. Search matches the note title and body. |
@@ -22,7 +23,7 @@ The review covered comparing venues, checking upcoming commitments, taking notes
 
 iPhone uses Cupertino tabs, sliding selectors, search fields, action sheets and wheel pickers. A date or time selection takes effect on Done. Android uses Material navigation, segmented buttons, menus and date and time dialogs. Android Back first dismisses an open editor and then returns from a secondary tab to Budget.
 
-Phone layouts stay in place in landscape. Wide tablets keep the sidebar. Narrow split-screen windows switch to bottom tabs. The mobile changes leave the web and desktop workspace layouts available.
+Phone layouts stay in place in landscape and apply in mobile browsers. Wide tablets keep the sidebar. Narrow split-screen windows switch to bottom tabs. Desktop browsers keep the desktop layout.
 
 ## Verification
 

@@ -32,6 +32,13 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Test the event service on loopback and the local Workers runtime
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cloud" --no-fund --no-audit wrangler@4.173.1
+          EVERAFTER_WRANGLER="$RUNNER_TEMP/cloud/node_modules/.bin/wrangler" node --test server/*.test.mjs
       - run: flutter analyze --no-pub
       - run: flutter test --no-pub
 

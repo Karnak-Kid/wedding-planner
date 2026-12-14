@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'design.dart';
+import 'events/event_bar.dart';
+import 'events/event_book.dart';
 import 'features/budget_page.dart';
 import 'features/calendar_page.dart';
 import 'features/guests_page.dart';
@@ -36,30 +38,55 @@ class EverafterBootstrap extends StatefulWidget {
   State<EverafterBootstrap> createState() => _EverafterBootstrapState();
 }
 
-class _EverafterBootstrapState extends State<EverafterBootstrap> {
-  late Future<PlannerStore> _plan;
-  Future<PlannerStore> _load() async {
-    final data = await loadPlan();
-    if (data == null) {
-      final store = PlannerStore.sample(writer: writePlan);
-      store.retrySave();
-      await store.saved;
-      return store;
+class _EverafterBootstrapState extends State<EverafterBootstrap>
+    with WidgetsBindingObserver {
+  late Future<EventBook> _plan;
+  EventBook? _book;
+  PlannerStore? _temporary;
+  Future<EventBook> _load() async {
+    final book = await EventBook.open(
+      raw: await loadPlan(),
+      write: writePlan,
+      ownerSetup: await readHostSetup(),
+    );
+    if (!mounted) {
+      book.dispose();
+    } else {
+      _book = book;
     }
-    return PlannerStore(writer: writePlan)..restore(data, persist: false);
+    return book;
   }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _plan = _load();
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<PlannerStore>(
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _book?.pause(
+      state == AppLifecycleState.paused || state == AppLifecycleState.detached,
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _book?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<EventBook>(
     future: _plan,
     builder: (context, snapshot) {
-      if (snapshot.hasData) return EverafterApp(store: snapshot.requireData);
+      if (_temporary != null) return EverafterApp(store: _temporary!);
+      if (snapshot.hasData) {
+        final book = snapshot.requireData;
+        return EverafterApp(store: book.active.store, book: book);
+      }
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: plannerTheme(),
@@ -86,9 +113,7 @@ class _EverafterBootstrapState extends State<EverafterBootstrap> {
                     ),
                     TextButton(
                       onPressed: () => setState(
-                        () => _plan = Future.value(
-                          PlannerStore.sample()..storageError = 'Temporary session. Copy a backup to keep your changes.',
-                        ),
+                        () => _temporary = PlannerStore.sample()..storageError = 'Temporary session. Copy a backup to keep your changes.',
                       ),
                       child: const Text('Open a temporary planner'),
                     ),
@@ -104,13 +129,23 @@ class _EverafterBootstrapState extends State<EverafterBootstrap> {
   );
 }
 
+class _EditorObserver extends NavigatorObserver {
+  _EditorObserver(this.book);
+  final EventBook book;
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    book.editing(!topRoute.isFirst);
+  }
+}
+
 class EverafterApp extends StatelessWidget {
-  const EverafterApp({super.key, required this.store});
+  const EverafterApp({super.key, required this.store, this.book});
+  final EventBook? book;
   final PlannerStore store;
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'Everafter · Wedding planner',
+    title: 'Everafter · Event planner',
     theme: plannerTheme(),
     builder: (context, child) {
       if (!usePhoneLayout(context)) return child!;
@@ -123,7 +158,21 @@ class EverafterApp extends StatelessWidget {
         child: child!,
       );
     },
-    home: PlannerShell(store: store),
+    navigatorObservers: [if (book != null) _EditorObserver(book!)],
+    home: book == null
+        ? PlannerShell(store: store)
+        : ListenableBuilder(
+            listenable: book!,
+            builder: (context, _) {
+              final current = book!.active;
+              return ScaffoldMessenger(
+                key: ValueKey(current.id),
+                child: current.status == EventSync.denied
+                    ? LostAccess(book: book!)
+                    : PlannerShell(store: current.store, book: book),
+              );
+            },
+          ),
   );
 }
 
@@ -172,7 +221,8 @@ enum PlannerTab {
 }
 
 class PlannerShell extends StatefulWidget {
-  const PlannerShell({super.key, required this.store});
+  const PlannerShell({super.key, required this.store, this.book});
+  final EventBook? book;
   final PlannerStore store;
   @override
   State<PlannerShell> createState() => _PlannerShellState();
@@ -186,14 +236,43 @@ class _PlannerShellState extends State<PlannerShell> {
   };
 
   @override
+  void initState() {
+    super.initState();
+    widget.book?.addListener(_checkAccess);
+  }
+
+  @override
+  void didUpdateWidget(PlannerShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.book != widget.book) {
+      oldWidget.book?.removeListener(_checkAccess);
+      widget.book?.addListener(_checkAccess);
+    }
+  }
+
+  // Dismiss editors showing a revoked plan as the locked view replaces it.
+  void _checkAccess() {
+    final current = widget.book?.active;
+    if (current?.store == widget.store && current?.status == EventSync.denied) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.book?.removeListener(_checkAccess);
     for (final controller in _scroll.values) {
       controller.dispose();
     }
     super.dispose();
   }
 
-  void _settings() => showPlannerSettings(context, widget.store);
+  void _settings() => showPlannerSettings(
+    context,
+    widget.store,
+    eventMode: widget.book != null,
+    shared: widget.book?.active.shared ?? false,
+  );
   void _go(PlannerTab value) {
     final phone = usePhoneLayout(context);
     if (phone) FocusScope.of(context).unfocus();
@@ -330,7 +409,15 @@ class _PlannerShellState extends State<PlannerShell> {
                   Expanded(
                     child: Column(
                       children: [
-                        if (phone)
+                        if (widget.book != null) ...[
+                          if (!keyboard)
+                            EventBar(
+                              book: widget.book!,
+                              wide: desktop,
+                              settings: _settings,
+                            ),
+                          if (!keyboard) EventNotice(book: widget.book!),
+                        ] else if (phone)
                           _PhoneBar(
                             store: store,
                             onSettings: _settings,
@@ -762,7 +849,7 @@ class _Sidebar extends StatelessWidget {
                             Expanded(
                               child: Text(
                                 store.weddingDate == null
-                                    ? 'Set your wedding date'
+                                    ? 'Set event date'
                                     : DateFormat.yMMMd().format(
                                         store.weddingDate!,
                                       ),

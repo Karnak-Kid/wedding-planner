@@ -103,8 +103,8 @@ function launchChrome(exe, profile) {
   } };
 }
 
-export async function until(label, check) {
-  const deadline = Date.now() + 10000;
+export async function until(label, check, timeout = 10000) {
+  const deadline = Date.now() + timeout;
   do { const result = await check(); if (result) return result; await delay(100); } while (Date.now() < deadline);
   throw new Error('Timed out waiting for ' + label);
 }
@@ -159,14 +159,14 @@ async function openSamplePlan(chrome, url) {
   await cmd('Runtime.enable'); await cmd('Page.enable'); await cmd('Accessibility.enable');
   await cmd('Emulation.setDeviceMetricsOverride', { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false });
   await cmd('Page.navigate', { url });
-  const before = await until('starter plan', plan);
+  const before = await until('starter plan', plan, url.startsWith('https://') ? 45000 : 10000);
   assert.deepEqual(before.options.map(o => o.name), ['The Glasshouse', 'Willow Estate', 'Seaside Pavilion']);
   assert(before.options.every(o => o.items.every(item => item.isExample)), 'Expected sample prices only');
   await enableSemantics();
   return {cmd, evaluate, plan, nodes, nameOf, box, click, clickControl, enableSemantics, before};
 }
 
-export async function checkRelease(check, {previousBuild} = {}) {
+export async function checkRelease(check, {previousBuild, site} = {}) {
   await access(path.join(build, 'index.html')).catch(() => { throw new Error('Build the Flutter web release first.'); });
   let serving = previousBuild ? path.resolve(previousBuild) : build;
   await access(path.join(serving, 'index.html'));
@@ -175,9 +175,9 @@ export async function checkRelease(check, {previousBuild} = {}) {
   const server = releaseServer(() => serving);
   let chrome;
   try {
-    await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+    if (!site) await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
     chrome = launchChrome(exe, profile);
-    const app = await openSamplePlan(chrome, 'http://127.0.0.1:' + server.address().port + '/');
+    const app = await openSamplePlan(chrome, site || 'http://127.0.0.1:' + server.address().port + '/');
     await check({ ...app, chrome, profile, serveCurrentBuild: () => { serving = build; } });
     assert.deepEqual(chrome.errors, []);
   } finally {

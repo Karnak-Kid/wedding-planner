@@ -1,11 +1,11 @@
 {
-    "name": "Everafter Wedding Planner",
+    "name": "Everafter Event Planner",
     "short_name": "Everafter",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#faf8f6",
     "theme_color": "#543349",
-    "description": "Compare wedding costs, take notes, and schedule events and to-dos.",
+    "description": "Plan events with separate budgets, calendars, to-dos, notes and guest lists.",
     "orientation": "any",
     "prefer_related_applications": false,
     "icons": [

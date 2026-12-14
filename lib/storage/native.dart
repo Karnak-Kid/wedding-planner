@@ -42,3 +42,21 @@ Future<void> writePlan(String value) async {
   await next.writeAsString(value, flush: true);
   await next.rename(file.path);
 }
+
+/// Optional private setup left by the host owner in this Mac user’s app
+/// container. Never load configuration from the app bundle or working folder.
+Future<String?> readHostSetup() async {
+  if (!Platform.isMacOS) return null;
+  try {
+    final root = (await _plan()).parent;
+    final code = File('${root.path}/host-code.txt');
+    if (await code.exists() && await code.length() < 4096) {
+      return await code.readAsString();
+    }
+  } on FileSystemException {
+    return null;
+  } on FormatException {
+    return null;
+  }
+  return null;
+}

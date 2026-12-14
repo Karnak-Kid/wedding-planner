@@ -5,13 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'design.dart';
 
 bool isAppleMobile(BuildContext context) =>
-    !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    defaultTargetPlatform == TargetPlatform.iOS;
 
-// Keep the phone layout on rotation, including large phones with display cutouts.
+// Use the phone layout in mobile browsers and Home Screen installs too.
 bool usePhoneLayout(BuildContext context) {
-  if (kIsWeb ||
-      (defaultTargetPlatform != TargetPlatform.iOS &&
-          defaultTargetPlatform != TargetPlatform.android)) {
+  if (defaultTargetPlatform != TargetPlatform.iOS &&
+      defaultTargetPlatform != TargetPlatform.android) {
     return false;
   }
   final size = MediaQuery.sizeOf(context);

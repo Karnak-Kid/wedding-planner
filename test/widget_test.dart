@@ -24,10 +24,10 @@ void main() {
       final store = PlannerStore.sample();
       await tester.pumpWidget(EverafterApp(store: store));
       await tester.pumpAndSettle();
-      expect(find.text('Wedding budget'), findsOneWidget);
+      expect(find.text('Event budget'), findsOneWidget);
       await tester.tap(find.text('Calendar').first);
       await tester.pumpAndSettle();
-      expect(find.text('Wedding budget'), findsNothing);
+      expect(find.text('Event budget'), findsNothing);
       await tester.tap(find.text('Planner settings'));
       await tester.pumpAndSettle();
       expect(find.text('Copy backup'), findsOneWidget);

@@ -41,7 +41,7 @@ void main() {
     'switching tools retains position and reselecting the current tab scrolls to the top',
     (tester) async {
       await _open(tester, PlannerStore.sample());
-      final heading = find.text('Wedding budget');
+      final heading = find.text('Event budget');
       expect(heading.hitTestable(), findsOneWidget);
       await tester.dragFrom(const Offset(105, 360), const Offset(0, -215));
       await tester.pumpAndSettle();
@@ -161,6 +161,6 @@ void main() {
     expect(store.exportJson(), original);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('Wedding budget').hitTestable(), findsOneWidget);
+    expect(find.text('Event budget').hitTestable(), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

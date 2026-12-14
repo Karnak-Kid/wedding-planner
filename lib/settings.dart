@@ -11,6 +11,8 @@ import 'planner.dart';
 Future<void> showPlannerSettings(
   BuildContext context,
   PlannerStore store, {
+  bool eventMode = false,
+  bool shared = false,
   Future<String?> Function() pickFile = pickPlanFile,
   Future<bool> Function(String) exportFile = exportPlanFile,
 }) => showPlannerEditor<void>(
@@ -18,6 +20,9 @@ Future<void> showPlannerSettings(
   barrierDismissible: true,
   builder: (_) => _PlannerSettings(
     store: store,
+    messenger: ScaffoldMessenger.maybeOf(context),
+    eventMode: eventMode,
+    shared: shared,
     pickFile: pickFile,
     exportFile: exportFile,
   ),
@@ -26,10 +31,15 @@ Future<void> showPlannerSettings(
 class _PlannerSettings extends StatefulWidget {
   const _PlannerSettings({
     required this.store,
+    required this.messenger,
+    required this.eventMode,
+    required this.shared,
     required this.pickFile,
     required this.exportFile,
   });
   final PlannerStore store;
+  final ScaffoldMessengerState? messenger;
+  final bool eventMode, shared;
   final Future<String?> Function() pickFile;
   final Future<bool> Function(String) exportFile;
   @override
@@ -115,13 +125,13 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
       if (name != widget.store.weddingName ||
           _date != widget.store.weddingDate) {
         if (name.isEmpty) {
-          _message('Enter a wedding name before exporting.', error: true);
+          _message('Enter a name before exporting.', error: true);
           return;
         }
         final saveEdits = await confirmPlannerAction(
           context,
           title: 'Include your settings changes?',
-          message: 'Save the wedding name and date shown here so your exported file includes them.',
+          message: 'Save the name and date shown here so your exported file includes them.',
           confirm: 'Save and export',
           destructive: false,
         );
@@ -175,6 +185,15 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
         builder: (_) => _RestoreDialog(filePreview: imported),
       );
       if (!mounted || reviewed == null) return;
+      if (widget.shared) {
+        final confirmed = await confirmPlannerAction(
+          context,
+          title: 'Replace this shared event?',
+          message: 'This backup will replace the budget, calendar, to-dos, notes and guests for everyone editing this event.',
+          confirm: 'Replace for everyone',
+        );
+        if (!mounted || !confirmed) return;
+      }
       if (!await widget.store.replaceWithBackup(reviewed)) {
         _message(
           'Couldn’t save the imported plan on this device. Check the available storage. Your current plan is unchanged.',
@@ -183,20 +202,22 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
         return;
       }
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.maybeOf(context);
+      final messenger = widget.messenger;
       final temporary = widget.store.storageError != null;
       Navigator.pop(context);
-      messenger?.showSnackBar(
-        SnackBar(
-          content: Text(
-            temporary
-                ? 'Plan opened for this temporary session. Keep your backup file.'
-                : fromFile
-                ? 'Plan imported.'
-                : 'Backup restored.',
+      if (messenger != null && messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              temporary
+                  ? 'Plan opened for this temporary session. Keep your backup file.'
+                  : fromFile
+                  ? 'Plan imported.'
+                  : 'Backup restored.',
+            ),
           ),
-        ),
-      );
+        );
+      }
     } catch (_) {
       _message(
         'Couldn’t read this backup. Choose an Everafter JSON file or use a copied backup. Your current plan is unchanged.',
@@ -231,7 +252,7 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
 
   void _save() {
     if (_name.text.trim().isEmpty) {
-      setState(() => _nameError = 'Enter a wedding name.');
+      setState(() => _nameError = 'Enter a name.');
       _nameFocus.requestFocus();
       return;
     }
@@ -304,7 +325,7 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
             },
             decoration: InputDecoration(
               errorText: _nameError,
-              labelText: 'Wedding name',
+              labelText: widget.eventMode ? 'Event name' : 'Wedding name',
               counterText: '',
             ),
           ),
@@ -317,7 +338,9 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
                   onPressed: () async {
                     final initial = _date ?? DateTime.now();
                     final picked = await showPlannerDatePicker(
-                      helpText: 'Wedding date',
+                      helpText: widget.eventMode
+                          ? 'Event date'
+                          : 'Wedding date',
                       context: context,
                       initialDate: initial,
                       firstDate: initial.year < 1900 ? initial : DateTime(1900),
@@ -331,7 +354,9 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
                   },
                   label: Text(
                     _date == null
-                        ? 'Set wedding date'
+                        ? widget.eventMode
+                              ? 'Set event date'
+                              : 'Set wedding date'
                         : DateFormat.yMMMMd().format(_date!),
                   ),
                 ),
@@ -339,21 +364,30 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
               if (_date != null)
                 IconButton(
                   onPressed: () => setState(() => _date = null),
-                  tooltip: 'Clear wedding date',
+                  tooltip: widget.eventMode
+                      ? 'Clear event date'
+                      : 'Clear wedding date',
                   icon: const Icon(Icons.close_rounded, size: 18),
                 ),
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
-            'Your wedding date also appears as an all-day calendar event.',
-            style: TextStyle(fontSize: 12, color: InkColors.muted),
+          Text(
+            widget.eventMode
+                ? 'The event date also appears on this event’s calendar.'
+                : 'Your wedding date also appears as an all-day calendar event.',
+            style: const TextStyle(fontSize: 12, color: InkColors.muted),
           ),
           const Divider(height: 32),
-          Text('Back up and share', style: titleStyle(21)),
+          Text(
+            widget.eventMode ? 'Event backup' : 'Back up and share',
+            style: titleStyle(21),
+          ),
           const SizedBox(height: 6),
           Text(
-            phone
+            widget.eventMode
+                ? 'A backup includes only this event, without access keys or live updates. Use Share event to edit together.'
+                : phone
                 ? 'A plan file includes all your details and photos. Share it privately. Each copy is edited separately.'
                 : 'Export your saved plan as a JSON file to keep a backup or send to your partner. It includes your guests, costs, photos, notes, calendar, and to-dos. Share it privately. Each copy is edited separately.',
             style: const TextStyle(color: InkColors.muted, fontSize: 13),
@@ -410,18 +444,20 @@ class _PlannerSettingsState extends State<_PlannerSettings> {
                 ),
               ),
             ),
-          const Divider(height: 30),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _busy ? null : _blank,
-              style: TextButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
+          if (!widget.shared) ...[
+            const Divider(height: 30),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _busy ? null : _blank,
+                style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
+                ),
+                icon: const Icon(Icons.note_add_outlined, size: 17),
+                label: const Text('Start a blank plan'),
               ),
-              icon: const Icon(Icons.note_add_outlined, size: 17),
-              label: const Text('Start a blank plan'),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -502,7 +538,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
           Padding(
             padding: const EdgeInsets.only(top: 14),
             child: Text(
-              'Replace the current plan with “${p.weddingName}”? The backup has ${p.options.length} venue options, ${p.events.length} events, ${p.tasks.length} to-dos, and ${p.notes.length} notes. Its guest list includes ${p.totalGuestCount} people.\n\nThis replaces all entries on this device. To keep both copies, cancel and export your current plan first.',
+              'Replace the current plan with “${p.weddingName}”? The backup has ${p.options.length} venue options, ${p.events.length} events, ${p.tasks.length} to-dos, and ${p.notes.length} notes. Its guest list includes ${p.totalGuestCount} people.\n\nThis replaces all entries in the selected event. To keep both copies, cancel and export your current plan first.',
             ),
           ),
         if (widget.filePreview == null &&

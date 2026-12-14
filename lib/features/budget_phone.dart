@@ -256,7 +256,7 @@ class _OptionStripState extends State<_OptionStrip> {
             children: [
               Text('Compare options', style: titleStyle(22)),
               PopupMenuButton<String>(
-                tooltip: 'Select a wedding option',
+                tooltip: 'Select an event option',
                 initialValue: widget.selected,
                 onSelected: (id) {
                   if (id == widget.selected) {

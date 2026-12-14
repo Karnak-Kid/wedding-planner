@@ -65,7 +65,7 @@ void main() {
       expect(store.selectedOption!.name, 'Willow Estate (copy)');
       expect(find.text('Willow Estate (copy)').hitTestable(), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Select a wedding option'));
+      await tester.tap(find.byTooltip('Select an event option'));
       await tester.pumpAndSettle();
       await tester.tap(
         find.widgetWithText(CheckedPopupMenuItem<String>, 'The Glasshouse'),

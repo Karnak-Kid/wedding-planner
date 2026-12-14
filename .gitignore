@@ -50,3 +50,8 @@ app.*.map.json
 # Local SDK, package cache, and verification output
 .tooling/
 
+
+# Local Cloudflare development state and secrets
+.wrangler/
+.dev.vars*
+.env*

@@ -1,8 +1,16 @@
 # Everafter
 
-Everafter is a Flutter and Dart wedding planner for Windows, macOS, Linux, web, iOS, and Android. Compare wedding options, track vendor quotes, and organize your guest list, notes, events, and to-dos in a single local workspace.
+Everafter is a Flutter and Dart wedding planner for Windows, macOS, Linux, web, iOS, and Android. Plan multiple events, each with its own budget, calendar, to-dos, notes, and guests. Keep an event private on your device or invite your partner to edit it with you.
 
 ![The wedding budget screen with three venue options and a breakdown of the selected estimate](docs/images/budget-desktop.png)
+
+## My events
+
+Open **My events** at the top of the planner to switch events. An existing plan appears here automatically. To start fresh, choose **New event**, enter a name and optionally a date and budget, then choose **Create event**. Your other events stay intact.
+
+To plan together, open the event and choose **Share event**. On a configured device, enter a device name and choose **Start sharing**. Under **Manage access**, choose **Create invite → Copy invite code**. Send the code privately to your partner. They have 15 minutes to use it once in **My events → Join event** in the app or on your [hosted website](docs/sharing.md#use-the-web-app-on-a-phone).
+
+Installing Everafter gives someone no access to your events. Only the selected event syncs with the invited device. See [Sharing and host setup](docs/sharing.md) for owner setup, offline edits, removing access, and Cloudflare deployment.
 
 ## Start planning
 
@@ -12,7 +20,7 @@ Everafter is a Flutter and Dart wedding planner for Windows, macOS, Linux, web, 
 4. Open **Calendar** for month, week, and day views. Create timed or all-day events, including events spanning several days. Search, jump to a date, or choose a time slot in the day view. On a desktop month grid, drag a one-off event or dated to-do to reschedule it. Undo is available after a move.
 5. In **To-dos**, set a due date to show a task on the calendar. Its details and completion state are shared between both views. An undated task stays in the task list.
 6. Use **Notes** for vendor conversations and ideas. Search titles and note text. In notes and other writing fields, a wavy underline marks a possible misspelling. Right-click the word, or touch and hold it on a phone, to see suggested spellings. Choosing one replaces that occurrence. You can keep typing and leave any word as written. Spelling checks run locally in English.
-7. Open **Planner settings** to name the wedding and add its date to the calendar. **Start a blank plan** removes the examples after confirmation.
+7. Open **Planner settings** to rename the selected event or change its date on the calendar.
 8. Open **Guests** to build the bride’s and groom’s lists. A **+2** beside Maya’s name means she is bringing two companions, so three people count toward her side’s total. Guests coming alone have no count beside their name. Venue estimates keep their own guest counts so you can still compare different wedding sizes.
 
 Tap the star beside a name to include that guest and their companions in **Likely to come**. Starring Maya with **+2** adds three to the likely total. Select **Full total** to see everyone or **Likely to come** to see starred guests. A checkmark marks the selected view. The small number beside each list title counts everyone on that side in the current view, including companions. Searching narrows the names shown and leaves those headcounts unchanged.
@@ -49,7 +57,7 @@ The line item then shows the selected quote’s name. Click that name to switch 
 
 In **Budget**, click or tap the circular photo icon in the upper-right corner of a venue thumbnail and choose a JPEG or PNG from your device. Use the same icon to replace the photo later. The **Selected** badge in the upper-left corner marks the venue you’re comparing. Adding a photo leaves that selection unchanged. The app accepts files up to 20 MiB and saves a compact copy without the original image metadata. To bring back the illustration, open the venue’s **⋯** menu and choose **Remove photo**.
 
-Photos stay with your local plan, including when you copy and restore a backup. Fresh installations still start with the illustrated sample venues.
+Venue photos are included in event backups and sync with editors when you share an event. Fresh installations still start with the illustrated sample venues.
 
 ### Currencies and favorites
 
@@ -57,7 +65,7 @@ Choose **Currency** at the top of **Budget** and search by name or code. Select 
 
 Switching currencies preserves the prices you already entered. The picker shows the date of the [offline reference rates](docs/currency-rates.md). Use the edit icon beside a currency to enter your vendor's exchange rate. New or edited amounts are entered in the selected currency and saved to two decimal places in your plan's original currency.
 
-Events can repeat daily, weekly, or monthly, with an optional last date. Series edits and deletion apply to the whole series. A monthly event on the 31st skips months without a 31st.
+Calendar entries can repeat daily, weekly, or monthly, with an optional last date. Series edits and deletion apply to the whole series. A monthly event on the 31st skips months without a 31st.
 
 ### Planning on iPhone and Android
 
@@ -67,7 +75,7 @@ Switch tools with the bottom tabs. Each tool remembers your place. Tap the activ
 - **Calendar** opens to this week. Pick a date to see the agenda, swipe to move between weeks, or choose Month or Day. Tap the date heading to jump further ahead.
 - **To-dos** lets you switch between open, completed and all tasks. **Notes** searches both titles and text.
 - **Guests** lets you switch between sides and filter by likely attendance. Open the three-dot menu for CSV import, export and file format help.
-- Tap the **settings gear** to edit wedding details, export a plan file or review a backup before replacing your plan.
+- Tap the **settings gear** to edit event details, export a plan file or review a backup before replacing the selected event.
 
 [Mobile review and test coverage](docs/mobile-review.md) · [Budget on iPhone](docs/images/budget-ios.png) · [Calendar on Android](docs/images/calendar-android.png)
 
@@ -127,15 +135,14 @@ The [CI workflow](.github/workflows/check.yml) builds all six targets, runs the 
 
 ## Data and privacy
 
-No account is required. Plans are saved locally on each device. The desktop and mobile apps write a JSON snapshot to app storage. Web storage belongs to the browser profile and site origin. Clearing site data or uninstalling an app can remove the plan.
+You can use Everafter without an account. Private events stay on this device. Shared events also have a copy on the configured host. The local event library contains access credentials, so keep the app’s storage private. On the web, reopen the same site address (including the port) in the same browser profile.
 
-### Share a plan or move it to another device
+### Back up or move one event
 
-1. Choose **Planner settings → Export plan file**. Save the dated JSON file somewhere you can find it. It includes venue photos and prices, quote choices, currencies, guest order, stars and companions, notes, calendar events, linked to-dos, and wedding settings.
-2. Send the file privately to your partner. It contains personal information and is unencrypted. Nothing is sent by the app.
-3. Your partner can choose **Planner settings → Import plan file**, select the file, review the wedding name and counts, and choose **Replace plan**. If they already have entries they want to keep, they should export their own copy first. Importing replaces the whole plan. Each person can edit their own copy afterward. To hand over the latest changes, send another export.
+1. Open the event and choose **Planner settings → Export plan file**. The dated JSON file includes personal information, notes, prices, venue photos and settings. Store it privately. It is unencrypted.
+2. To keep a separate copy, create a new private event first. In **Planner settings → Import plan file**, select the file, review the name and counts, and choose **Replace plan**. Replacing a shared event also changes it for everyone after you confirm **Replace for everyone**.
 
-Ordinary updates keep using the existing save location. On the web, reopen the same site address (including the port) in the same browser profile. Before clearing site data, uninstalling a mobile app, or moving devices, export a backup. **Copy backup** and **Restore backup** remain available for older text backups. There is no automatic cross-device sync, calendar sync with Google, or notification service.
+Export each event you want to keep before uninstalling, clearing site data, or moving devices. Each export contains just that event and excludes host setup and live access. **Copy backup** and **Restore backup** remain available for text backups. Everafter does not sync with Google Calendar or send reminders.
 
 ## Verification
 
@@ -148,7 +155,7 @@ Run `flutter test --no-pub integration_test/planner_test.dart -d macos` to check
 
 After building the web release, run `node tool/check_web_guests.mjs` to verify guest entry, headcounts, CSV downloads and imports. Run `node tool/check_web_guest_reorder.mjs` to check mouse and touch dragging, exported order, and the order after reopening the planner. Run `node tool/check_web_spelling.mjs` for right-click corrections. These checks use temporary Chrome profiles and sample plans. Set `CHROME_EXECUTABLE` if Chrome is installed in a custom location.
 
-Run `node tool/check_web_plan_files.mjs` to check whole-plan file sharing. Add `--upgrade-from=<previous-web-release-directory>` to check the same saved plan before and after updating the site.
+Run `node tool/check_web_events.mjs` to verify that switching events preserves separate budgets and notes. Run `node tool/check_web_plan_files.mjs` to check single-event backups. Add `--upgrade-from=<previous-web-release-directory>` to check the same saved plan before and after updating the site.
 
 Phone tests include rotation, keyboard insets, enlarged text, tab selection, accessibility labels, picker cancellation and recovery from failed writes. The tests also cover fixed and per-guest totals, estimate editing, duplication and deletion, backup round trips and invalid imports, storage errors, calendar navigation and overlap, recurring events, task completion, note editing and search, spelling suggestions, and phone and desktop navigation. Currency tests cover searching and starring currencies, screen reader selection, exchange rates, reopening a plan, and preserving original amounts when editing a converted estimate.
 
