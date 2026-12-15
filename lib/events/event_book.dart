@@ -47,12 +47,13 @@ class EventPeople {
 /// Only this device's private library stores credentials and the common
 /// ancestor needed to replay offline changes. Neither travels in a plan.
 class _Record {
-  const _Record(this.plan, {this.access, this.base, this.denied = false});
+  _Record(this.plan, {this.access, this.base, this.denied = false});
   final String plan;
+  late final String content = sharedContent(plan);
   final EventAccess? access;
   final RemotePlan? base;
   final bool denied;
-  bool get dirty => base != null && plan != base!.plan;
+  bool get dirty => base != null && content != base!.plan;
 
   Json encode(String id) => {
     'id': id,
@@ -279,7 +280,11 @@ class EventBook extends ChangeNotifier {
       change: entry,
       next: _Record(plan, access: old.access, base: old.base),
     );
-    if (entry.shared && entry._conflict == null) {
+    // Navigation is saved locally without interrupting the live read or
+    // creating a revision, even if a real edit is already in flight.
+    if (entry.shared &&
+        entry._conflict == null &&
+        entry._record.content != old.content) {
       entry.status = EventSync.pending;
       // Finish a write already accepted by the server before uploading the
       // next edit. Cancelling its acknowledgement can create a false conflict.
@@ -388,7 +393,7 @@ class EventBook extends ChangeNotifier {
       'POST',
       '/v1/events',
       token: setup.secret,
-      body: {'device': _device(device), 'plan': jsonDecode(e._record.plan)},
+      body: {'device': _device(device), 'plan': jsonDecode(e._record.content)},
     ))!;
     final access = EventAccess.read(setup.host, created);
     final base = RemotePlan.read(created);
@@ -436,7 +441,7 @@ class EventBook extends ChangeNotifier {
         }
         final entry = EventEntry._(
           newId(),
-          _Record(remote.plan, access: access, base: remote),
+          _Record(remote.onDevice(), access: access, base: remote),
           this,
         );
         await _commit(
@@ -622,12 +627,13 @@ class EventBook extends ChangeNotifier {
         );
         list.add(EventEntry._(newId(), _Record(saved.exportJson()), this));
       }
+      final restored = remote.onDevice(e._record.plan);
       await _commit(
         change: e,
-        next: _Record(remote.plan, access: e._record.access, base: remote),
+        next: _Record(restored, access: e._record.access, base: remote),
         entries: list,
       );
-      e.store.restore(remote.plan, persist: false);
+      e.store.restore(restored, persist: false);
       e._conflict = null;
       _connected(e);
     });

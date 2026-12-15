@@ -43,7 +43,7 @@ extension _EventSync on EventBook {
               token: access.token,
               allowConflict: true,
               body: {
-                'plan': jsonDecode(before.plan),
+                'plan': jsonDecode(before.content),
                 'revision': base.revision,
               },
             )
@@ -57,7 +57,7 @@ extension _EventSync on EventBook {
       if (data != null) {
         final ack = push && !data.containsKey('plan');
         final remote = ack
-            ? RemotePlan(data['revision'] as int, before.plan)
+            ? RemotePlan(data['revision'] as int, before.content)
             : RemotePlan.read(data);
         if (remote.revision <= base.revision) throw const FormatException();
         // Applying incoming data under an open form would let a stale
@@ -72,10 +72,10 @@ extension _EventSync on EventBook {
           final latest = e._record;
           String merged;
           try {
-            merged = ack
+            merged = ack || remote.plan == base.plan
                 ? latest.plan
                 : !latest.dirty
-                ? remote.plan
+                ? remote.onDevice(latest.plan)
                 : mergeEventPlans(
                     base: base.plan,
                     local: latest.plan,
@@ -125,7 +125,7 @@ extension _EventSync on EventBook {
         await _serial(() async {
           if (!valid()) return;
           final denied = _Record(
-            before.plan,
+            e._record.plan,
             access: access,
             base: base,
             denied: true,

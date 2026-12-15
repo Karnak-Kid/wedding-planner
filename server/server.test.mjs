@@ -120,6 +120,40 @@ test('event data is private to each membership, including across host restarts',
   assert.deepEqual(restored, { revision: 1, plan });
 });
 
+test('legacy views are private to one member across edits, conflicts and restarts', async t => {
+  const { call, create, invite, redeem, restart, dir } = await fixture(t);
+  const content = { ...plan, options: [{ id: 'a' }, { id: 'b' }] };
+  const mine = { selectedOptionId: 'b', displayCurrencyCode: 'CAD', favoriteCurrencies: ['GBP'] };
+  const theirs = { selectedOptionId: 'a', displayCurrencyCode: 'EUR', favoriteCurrencies: ['EUR'] };
+  const owner = await create({ ...content, ...mine });
+  const editor = await redeem(await invite(owner));
+  assert.deepEqual(editor.plan, content);
+  const read = async token => (await call('GET', owner.path, { token })).body.plan;
+  const write = async (token, revision, plan, status = 200) => (await call('PUT', owner.path,
+    { token, body: { revision, plan }, status })).body;
+  const edited = { ...content, budget: 1234 };
+  await write(editor.token, 1, { ...edited, ...theirs });
+  const stale = await write(owner.token, 1, { ...content, ...mine }, 409);
+  assert.deepEqual(stale.plan, { ...edited, ...mine });
+  await restart();
+  assert.deepEqual(await read(owner.token), { ...edited, ...mine });
+  assert.deepEqual(await read(editor.token), { ...edited, ...theirs });
+  const modern = await redeem(await invite(owner));
+  assert.deepEqual(modern.plan, edited);
+  const reordered = { ...edited, options: [...edited.options].reverse() };
+  await write(modern.token, 2, reordered);
+  assert.deepEqual(await read(owner.token), { ...reordered, ...mine });
+  assert.deepEqual(await read(editor.token), { ...reordered, ...theirs });
+  await write(modern.token, 3, { ...edited, options: [{ id: 'a' }] });
+  assert.equal((await read(owner.token)).selectedOptionId, 'a');
+  await write(owner.token, 4, edited); // Owner has upgraded.
+  assert.deepEqual(await read(owner.token), edited);
+  await call('DELETE', owner.path + '/members/' + editor.memberId, { token: owner.token, status: 204 });
+  const db = new DatabaseSync(join(dir, 'events.sqlite'));
+  assert.equal(db.prepare('SELECT count(*) AS n FROM legacy_views').get().n, 0);
+  db.close();
+});
+
 test('invites expire, can be cancelled, and only one device can redeem each', async t => {
   const { call, create, invite, redeem, dir } = await fixture(t);
   const owner = await create();

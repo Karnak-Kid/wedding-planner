@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cupertino_ui/cupertino_ui.dart' as cupertino;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +14,7 @@ import '../venue_photo_import.dart';
 import 'budget_art.dart';
 import 'currency_picker.dart';
 
+part 'budget_option_order.dart';
 part 'budget_phone.dart';
 part 'cost_choice_button.dart';
 part 'cost_choices_dialog.dart';
@@ -256,27 +259,19 @@ class _BudgetPageState extends State<BudgetPage> {
     }
   }
 
-  _OptionCard _card(BuildContext context, BudgetOption venue, bool compact) =>
-      _OptionCard(
-        option: venue,
-        compact: compact,
-        active: venue.id == store.selectedOptionId,
-        total: store.money(venue.total),
-        changingPhoto: _changingPhotos.contains(venue.id),
-        onSelect: () => store.selectOption(venue.id),
-        onMenu: (action) => _optionAction(context, venue, action),
-      );
-
-  _Breakdown _breakdown(BuildContext context, BudgetOption option) =>
-      _Breakdown(
-        option: option,
-        store: store,
-        onAdd: () => _editItem(context, option),
-        onEdit: (item) => _editItem(context, option, item),
-        onManageQuotes: (item) => _manageQuotes(context, option, item),
-        onChooseQuote: (item, id) => _chooseQuote(option, item, id),
-        onDelete: (item) => _deleteItem(context, option, item),
-      );
+  Widget _cards(
+    double cardWidth, {
+    int columns = 1,
+    ValueChanged<String>? onMoved,
+  }) => _OptionCards(
+    store: store,
+    options: store.options,
+    cardWidth: cardWidth,
+    columns: columns,
+    changingPhotos: _changingPhotos,
+    onMenu: (option, action) => _optionAction(context, option, action),
+    onMoved: onMoved,
+  );
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -289,6 +284,8 @@ class _BudgetPageState extends State<BudgetPage> {
             ? 18.0
             : outer < 875
             ? 26.0
+            : outer > 1480
+            ? (outer - 1400) / 2
             : 40.0;
         final wide = outer - 2 * inset;
         final option = store.selectedOption;
@@ -304,12 +301,45 @@ class _BudgetPageState extends State<BudgetPage> {
           action: 'Add option',
           onPressed: () => _editOption(context),
         );
+        // Keep the cards and line items on one scroll surface so dragging
+        // a line item to either edge can scroll the entire page.
+        Widget page(Widget header) => CustomScrollView(
+          key: const PageStorageKey('budget-page'),
+          primary: phone ? true : null,
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                inset,
+                phone ? 12 : (outer < 600 ? 22 : 30),
+                inset,
+                phone ? 32 : 44,
+              ),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  SliverToBoxAdapter(child: header),
+                  if (option != null)
+                    _Breakdown(
+                      key: ValueKey(('costs', option.id)),
+                      option: option,
+                      store: store,
+                      compact: phone || wide < 570,
+                      onAdd: () => _editItem(context, option),
+                      onEdit: (item) => _editItem(context, option, item),
+                      onManageQuotes: (item) =>
+                          _manageQuotes(context, option, item),
+                      onChooseQuote: (item, id) =>
+                          _chooseQuote(option, item, id),
+                      onDelete: (item) => _deleteItem(context, option, item),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
+
         if (phone) {
-          return SingleChildScrollView(
-            key: const PageStorageKey('budget-page'),
-            primary: true,
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
-            child: Column(
+          return page(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 MobilePageHeading(
@@ -329,10 +359,9 @@ class _BudgetPageState extends State<BudgetPage> {
                     options: store.options,
                     selected: option.id,
                     onSelect: store.selectOption,
-                    card: (venue) => _card(context, venue, true),
+                    cards: (width, onMoved) => _cards(width, onMoved: onMoved),
                   ),
                   const SizedBox(height: 10),
-                  _breakdown(context, option),
                 ],
               ],
             ),
@@ -362,98 +391,72 @@ class _BudgetPageState extends State<BudgetPage> {
             _AddOptionButton(onPressed: () => _editOption(context)),
           ],
         );
-        return SingleChildScrollView(
-          key: const PageStorageKey('budget-page'),
-          padding: EdgeInsets.fromLTRB(inset, outer < 600 ? 22 : 30, inset, 44),
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1400),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const _Eyebrow('PLANNING STUDIO'),
-                  const SizedBox(height: 9),
-                  if (wide >= 770 &&
-                      MediaQuery.textScalerOf(context).scale(14) <= 17)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        const Expanded(child: _TitleBlock()),
-                        const SizedBox(width: 18),
-                        actions,
-                      ],
-                    )
-                  else ...[
-                    const _TitleBlock(),
-                    const SizedBox(height: 15),
+        return page(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const _Eyebrow('PLANNING STUDIO'),
+              const SizedBox(height: 9),
+              if (wide >= 770 &&
+                  MediaQuery.textScalerOf(context).scale(14) <= 17)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Expanded(child: _TitleBlock()),
+                    const SizedBox(width: 18),
                     actions,
                   ],
-                  const SizedBox(height: 24),
-                  summary,
-                  const SizedBox(height: 28),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text('Compare options', style: titleStyle(26)),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '${store.options.length} ${store.options.length == 1 ? 'option' : 'options'}',
-                        style: const TextStyle(
-                          color: InkColors.muted,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
+                )
+              else ...[
+                const _TitleBlock(),
+                const SizedBox(height: 15),
+                actions,
+              ],
+              const SizedBox(height: 24),
+              summary,
+              const SizedBox(height: 28),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Compare options', style: titleStyle(26)),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(width: 8),
                   Text(
-                    store.options.any(
-                          (option) =>
-                              option.items.any((item) => item.isExample),
-                        )
-                        ? 'Select an option to explore its costs. Replace example prices with your quotes.'
-                        : 'Select an option to explore its costs.',
+                    '${store.options.length} ${store.options.length == 1 ? 'option' : 'options'}',
                     style: const TextStyle(
                       color: InkColors.muted,
-                      fontSize: 14,
+                      fontSize: 13,
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  if (store.options.isEmpty)
-                    empty
-                  else
-                    LayoutBuilder(
-                      builder: (context, box) {
-                        final columns = box.maxWidth >= 778
-                            ? 3
-                            : box.maxWidth >= 510
-                            ? 2
-                            : 1;
-                        final cardWidth =
-                            (box.maxWidth - 12 * (columns - 1)) / columns;
-                        return Wrap(
-                          spacing: 12,
-                          runSpacing: 12,
-                          children: [
-                            for (final venue in store.options)
-                              SizedBox(
-                                key: ValueKey(venue.id),
-                                width: cardWidth,
-                                child: _card(context, venue, columns == 1),
-                              ),
-                          ],
-                        );
-                      },
-                    ),
-                  if (option != null) ...[
-                    const SizedBox(height: 28),
-                    _breakdown(context, option),
-                  ],
                 ],
               ),
-            ),
+              const SizedBox(height: 5),
+              Text(
+                store.options.any(
+                      (option) => option.items.any((item) => item.isExample),
+                    )
+                    ? 'Select an option to explore its costs. Replace example prices with your quotes.'
+                    : 'Select an option to explore its costs.',
+                style: const TextStyle(color: InkColors.muted, fontSize: 14),
+              ),
+              const SizedBox(height: 14),
+              if (store.options.isEmpty)
+                empty
+              else
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final columns = box.maxWidth >= 778
+                        ? 3
+                        : box.maxWidth >= 510
+                        ? 2
+                        : 1;
+                    final cardWidth =
+                        (box.maxWidth - _optionGap * (columns - 1)) / columns;
+                    return _cards(cardWidth, columns: columns);
+                  },
+                ),
+              if (option != null) const SizedBox(height: 28),
+            ],
           ),
         );
       },
@@ -729,6 +732,8 @@ class _Summary extends StatelessWidget {
 class _OptionCard extends StatelessWidget {
   const _OptionCard({
     required this.option,
+    required this.canMoveEarlier,
+    required this.canMoveLater,
     required this.active,
     required this.compact,
     required this.changingPhoto,
@@ -737,6 +742,8 @@ class _OptionCard extends StatelessWidget {
     required this.onMenu,
   });
   final BudgetOption option;
+  final bool canMoveEarlier;
+  final bool canMoveLater;
   final bool active;
   final bool compact;
   final bool changingPhoto;
@@ -784,6 +791,8 @@ class _OptionCard extends StatelessWidget {
             enabled: !changingPhoto,
             destructive: true,
           ),
+        if (canMoveEarlier) const _BudgetAction('earlier', 'Move earlier'),
+        if (canMoveLater) const _BudgetAction('later', 'Move later'),
         const _BudgetAction('copy', 'Duplicate option'),
         const _BudgetAction('delete', 'Delete option', destructive: true),
       ],
@@ -800,14 +809,16 @@ class _OptionCard extends StatelessWidget {
           Icon(Icons.check_rounded, color: Colors.white, size: 12),
           SizedBox(width: 3),
           Flexible(
-            child: Text(
-              'Selected',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10,
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'Selected',
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
@@ -890,7 +901,7 @@ class _OptionCard extends StatelessWidget {
                       Positioned(
                         left: 10,
                         top: 9,
-                        right: 58,
+                        right: canMoveEarlier || canMoveLater ? 102 : 58,
                         child: Align(
                           alignment: Alignment.topLeft,
                           child: selected,
@@ -1045,10 +1056,12 @@ class _VenueThumbnailState extends State<_VenueThumbnail> {
   }
 }
 
-class _Breakdown extends StatelessWidget {
+class _Breakdown extends StatefulWidget {
   const _Breakdown({
+    super.key,
     required this.option,
     required this.store,
+    required this.compact,
     required this.onAdd,
     required this.onEdit,
     required this.onManageQuotes,
@@ -1057,154 +1070,273 @@ class _Breakdown extends StatelessWidget {
   });
   final BudgetOption option;
   final PlannerStore store;
+  final bool compact;
   final VoidCallback onAdd;
   final ValueChanged<CostItem> onEdit;
   final ValueChanged<CostItem> onManageQuotes;
   final void Function(CostItem, String) onChooseQuote;
   final ValueChanged<CostItem> onDelete;
+
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final phone = usePhoneLayout(context);
-      final compact = phone || box.maxWidth < 570;
-      final add = OutlinedButton.icon(
-        onPressed: onAdd,
-        icon: const Icon(Icons.add, size: 16),
-        label: const Text('Add item'),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: InkColors.plum,
-          side: const BorderSide(color: InkColors.line),
-          minimumSize: const Size(0, 40),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
+  State<_Breakdown> createState() => _BreakdownState();
+}
+
+class _BreakdownState extends State<_Breakdown> {
+  Key _order = UniqueKey();
+  final _keyboardFocus = FocusNode();
+  String? _keyboardItem;
+
+  @override
+  void didUpdateWidget(_Breakdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = oldWidget.option.items;
+    final after = widget.option.items;
+    // A drag recognizer remembers an index from pointer down. Discard it
+    // if a collaborator moves rows, even before the drag has started.
+    if (identical(before, after)) return;
+    if (before.length != after.length ||
+        after.asMap().entries.any((e) => before[e.key].id != e.value.id)) {
+      _order = UniqueKey();
+    }
+  }
+
+  @override
+  void dispose() {
+    _keyboardFocus.dispose();
+    super.dispose();
+  }
+
+  Widget _rows() {
+    final option = widget.option;
+    final items = option.items;
+    void move(int from, int to, {bool keyboard = false}) {
+      final id = items[from].id;
+      final moved = widget.store.reorderItem(
+        option.id,
+        id,
+        relativeToId: items[to].id,
+        after: to > from,
       );
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (phone) ...[
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              children: [
-                Text('Cost breakdown', style: titleStyle(22)),
-                TextButton.icon(
-                  onPressed: onAdd,
-                  icon: const Icon(Icons.add, size: 19),
-                  label: const Text('Add item'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: InkColors.plum,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-          ] else ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Cost breakdown', style: titleStyle(26)),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${option.name} · ${option.items.length} ${option.items.length == 1 ? 'line item' : 'line items'}',
-                        style: const TextStyle(
-                          color: InkColors.muted,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                add,
-              ],
-            ),
-            const SizedBox(height: 14),
-          ],
-          if (option.items.isEmpty)
-            _EmptyBlock(
-              icon: Icons.receipt_long_outlined,
-              title: 'No costs yet',
-              description: 'Add a fixed fee or a per-guest price to start estimating this option.',
-            )
-          else
-            Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                border: Border.all(color: InkColors.line),
-                borderRadius: BorderRadius.circular(12),
-                color: InkColors.surface,
+      if (!moved || !keyboard) return;
+      _keyboardItem = id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _keyboardFocus.context == null) return;
+        _keyboardFocus.requestFocus();
+        Scrollable.ensureVisible(
+          _keyboardFocus.context!,
+          alignmentPolicy: to > from
+              ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+              : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        );
+      });
+    }
+
+    return SliverReorderableList(
+      key: _order,
+      itemCount: items.length,
+      onReorderItem: move,
+      proxyDecorator: (child, index, animation) => AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (_, child) => Material(
+          color: InkColors.surface,
+          elevation: 5 * animation.value,
+          shadowColor: InkColors.plum,
+          borderRadius: BorderRadius.circular(10),
+          child: child,
+        ),
+      ),
+      itemBuilder: (_, i) {
+        final item = items[i];
+        final canMoveUp = i > 0;
+        final canMoveDown = i < items.length - 1;
+        return CallbackShortcuts(
+          key: ValueKey(item.id),
+          bindings: {
+            if (canMoveUp)
+              const SingleActivator(
+                LogicalKeyboardKey.arrowUp,
+                alt: true,
+              ): () =>
+                  move(i, i - 1, keyboard: true),
+            if (canMoveDown)
+              const SingleActivator(
+                LogicalKeyboardKey.arrowDown,
+                alt: true,
+              ): () =>
+                  move(i, i + 1, keyboard: true),
+          },
+          child: Column(
+            children: [
+              if (!widget.compact || i > 0)
+                const Divider(height: 1, color: InkColors.line),
+              _CostRow(
+                item: item,
+                store: widget.store,
+                guests: option.guests,
+                compact: widget.compact,
+                focusNode: _keyboardItem == item.id ? _keyboardFocus : null,
+                reorderIndex: items.length > 1 ? i : null,
+                onMoveUp: canMoveUp ? () => move(i, i - 1) : null,
+                onMoveDown: canMoveDown ? () => move(i, i + 1) : null,
+                onEdit: () => widget.onEdit(item),
+                onManageQuotes: () => widget.onManageQuotes(item),
+                onChooseQuote: (id) => widget.onChooseQuote(item, id),
+                onDelete: () => widget.onDelete(item),
               ),
-              child: Column(
-                children: [
-                  if (!compact)
-                    Container(
-                      color: InkColors.pale,
-                      padding: const EdgeInsets.fromLTRB(17, 11, 56, 11),
-                      child: const Row(
-                        children: [
-                          Expanded(flex: 5, child: _ColumnLabel('LINE ITEM')),
-                          Expanded(flex: 3, child: _ColumnLabel('PRICING')),
-                          Expanded(
-                            flex: 2,
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: _ColumnLabel('AMOUNT'),
-                            ),
-                          ),
-                        ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _heading(BuildContext context) {
+    final option = widget.option;
+    final phone = usePhoneLayout(context);
+    final add = OutlinedButton.icon(
+      onPressed: widget.onAdd,
+      icon: const Icon(Icons.add, size: 16),
+      label: const Text('Add item'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: InkColors.plum,
+        side: const BorderSide(color: InkColors.line),
+        minimumSize: const Size(0, 40),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (phone) ...[
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            children: [
+              Text('Cost breakdown', style: titleStyle(22)),
+              TextButton.icon(
+                onPressed: widget.onAdd,
+                icon: const Icon(Icons.add, size: 19),
+                label: const Text('Add item'),
+                style: TextButton.styleFrom(
+                  foregroundColor: InkColors.plum,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+        ] else ...[
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Cost breakdown', style: titleStyle(26)),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${option.name} · ${option.items.length} ${option.items.length == 1 ? 'line item' : 'line items'}',
+                      style: const TextStyle(
+                        color: InkColors.muted,
+                        fontSize: 14,
                       ),
-                    ),
-                  for (final item in option.items) ...[
-                    if (item != option.items.first || !compact)
-                      const Divider(height: 1, color: InkColors.line),
-                    _CostRow(
-                      item: item,
-                      store: store,
-                      guests: option.guests,
-                      compact: compact,
-                      onEdit: () => onEdit(item),
-                      onManageQuotes: () => onManageQuotes(item),
-                      onChooseQuote: (id) => onChooseQuote(item, id),
-                      onDelete: () => onDelete(item),
                     ),
                   ],
-                  const Divider(height: 1, color: InkColors.line),
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(17, 14, compact ? 15 : 56, 14),
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      children: [
-                        const Text(
-                          'Projected total',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: InkColors.ink,
-                          ),
-                        ),
-                        Text(
-                          store.money(option.total),
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            color: InkColors.plum,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              add,
+            ],
+          ),
+          const SizedBox(height: 14),
         ],
-      );
-    },
+        if (option.items.isEmpty)
+          const _EmptyBlock(
+            icon: Icons.receipt_long_outlined,
+            title: 'No costs yet',
+            description: 'Add a fixed fee or a per-guest price to start estimating this option.',
+          ),
+      ],
+    );
+  }
+
+  Widget _columns() => Container(
+    decoration: const BoxDecoration(
+      color: InkColors.pale,
+      borderRadius: BorderRadius.vertical(top: Radius.circular(11)),
+    ),
+    padding: EdgeInsets.fromLTRB(
+      widget.option.items.length > 1 ? 53 : 17,
+      11,
+      55,
+      11,
+    ),
+    child: const Row(
+      children: [
+        Expanded(flex: 5, child: _ColumnLabel('LINE ITEM')),
+        Expanded(flex: 3, child: _ColumnLabel('PRICING')),
+        Expanded(
+          flex: 2,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: _ColumnLabel('AMOUNT'),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _total() => Container(
+    decoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: InkColors.line)),
+    ),
+    padding: EdgeInsets.fromLTRB(17, 14, widget.compact ? 15 : 55, 14),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        const Text(
+          'Projected total',
+          style: TextStyle(fontWeight: FontWeight.w700, color: InkColors.ink),
+        ),
+        Text(
+          widget.store.money(widget.option.total),
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: InkColors.plum,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => SliverMainAxisGroup(
+    slivers: [
+      SliverToBoxAdapter(child: _heading(context)),
+      if (widget.option.items.isNotEmpty)
+        DecoratedSliver(
+          decoration: BoxDecoration(
+            border: Border.all(color: InkColors.line),
+            borderRadius: BorderRadius.circular(12),
+            color: InkColors.surface,
+          ),
+          sliver: SliverPadding(
+            padding: const EdgeInsets.all(1),
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                if (!widget.compact) SliverToBoxAdapter(child: _columns()),
+                _rows(),
+                SliverToBoxAdapter(child: _total()),
+              ],
+            ),
+          ),
+        ),
+    ],
   );
 }
 
@@ -1255,6 +1387,10 @@ class _CostRow extends StatelessWidget {
     required this.store,
     required this.guests,
     required this.compact,
+    required this.focusNode,
+    required this.reorderIndex,
+    required this.onMoveUp,
+    required this.onMoveDown,
     required this.onEdit,
     required this.onManageQuotes,
     required this.onChooseQuote,
@@ -1264,12 +1400,49 @@ class _CostRow extends StatelessWidget {
   final PlannerStore store;
   final int guests;
   final bool compact;
+  final FocusNode? focusNode;
+  final int? reorderIndex;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
   final VoidCallback onEdit;
   final VoidCallback onManageQuotes;
   final ValueChanged<String> onChooseQuote;
   final VoidCallback onDelete;
   @override
   Widget build(BuildContext context) {
+    final phone = usePhoneLayout(context);
+    final index = reorderIndex;
+    final grip = index == null
+        ? null
+        : Semantics(
+            container: true,
+            identifier: 'budget-reorder-item-$index',
+            label: 'Reorder ${item.name}',
+            hint: phone ? null : 'Use Alt and the up or down arrow to reorder.',
+            child: Tooltip(
+              message: 'Drag to reorder',
+              triggerMode: TooltipTriggerMode.manual,
+              excludeFromSemantics: true,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.grab,
+                child: ReorderableDragStartListener(
+                  index: index,
+                  child: const SizedBox.square(
+                    dimension: 48,
+                    child: Icon(
+                      Icons.drag_indicator_rounded,
+                      size: 20,
+                      color: InkColors.muted,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+    Widget editable(Widget child) => Material(
+      color: Colors.transparent,
+      child: InkWell(focusNode: focusNode, onTap: onEdit, child: child),
+    );
     final pricing = item.perGuest
         ? '${store.money(item.amount)} × ${_guestCount(guests)}'
         : 'Fixed cost';
@@ -1286,75 +1459,72 @@ class _CostRow extends StatelessWidget {
       onSelected: (action) {
         if (action == 'edit') onEdit();
         if (action == 'quotes') onManageQuotes();
+        if (action == 'up') onMoveUp?.call();
+        if (action == 'down') onMoveDown?.call();
         if (action == 'delete') onDelete();
       },
-      actions: const [
-        _BudgetAction('edit', 'Edit item'),
-        _BudgetAction('quotes', 'Manage quotes'),
-        _BudgetAction('delete', 'Delete item', destructive: true),
+      actions: [
+        const _BudgetAction('edit', 'Edit item'),
+        const _BudgetAction('quotes', 'Manage quotes'),
+        if (onMoveUp != null) const _BudgetAction('up', 'Move up'),
+        if (onMoveDown != null) const _BudgetAction('down', 'Move down'),
+        const _BudgetAction('delete', 'Delete item', destructive: true),
       ],
     );
-    if (usePhoneLayout(context)) {
-      return Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onEdit,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 2, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        children: [
-                          Text(
-                            item.name,
-                            style: const TextStyle(
-                              color: InkColors.ink,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 15,
-                            ),
+    if (phone) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: editable(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 2, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          item.name,
+                          style: const TextStyle(
+                            color: InkColors.ink,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
                           ),
-                          Text(
-                            store.money(item.totalFor(guests)),
-                            style: const TextStyle(
-                              color: InkColors.plum,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        [
-                          item.category,
-                          pricing,
-                          if (item.isExample) 'Example price',
-                        ].join(' · '),
-                        style: const TextStyle(
-                          color: InkColors.muted,
-                          fontSize: 13,
                         ),
+                        Text(
+                          store.money(item.totalFor(guests)),
+                          style: const TextStyle(
+                            color: InkColors.plum,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      [
+                        item.category,
+                        pricing,
+                        if (item.isExample) 'Example price',
+                      ].join(' · '),
+                      style: const TextStyle(
+                        color: InkColors.muted,
+                        fontSize: 13,
                       ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: quoteButton,
-                      ),
-                    ],
-                  ),
+                    ),
+                    Align(alignment: Alignment.centerLeft, child: quoteButton),
+                  ],
                 ),
-                menu,
-              ],
+              ),
             ),
           ),
-        ),
+          Column(children: [menu, ?grip]),
+        ],
       );
     }
     final info = Row(
@@ -1402,49 +1572,57 @@ class _CostRow extends StatelessWidget {
         ),
       ],
     );
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onEdit,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(compact ? 12 : 17, 8, 5, 8),
-          child: Row(
-            children: [
-              Expanded(flex: 5, child: info),
-              if (!compact)
-                Expanded(
-                  flex: 3,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        pricing,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: InkColors.muted,
-                        ),
-                      ),
-                      quoteButton,
-                    ],
-                  ),
-                ),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  store.money(item.totalFor(guests)),
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    color: InkColors.ink,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+    return Row(
+      children: [
+        ?grip,
+        Expanded(
+          child: editable(
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                grip != null ? 5 : (compact ? 12 : 17),
+                8,
+                5,
+                8,
               ),
-              SizedBox(width: compact ? 32 : 50, child: menu),
-            ],
+              child: Row(
+                children: [
+                  Expanded(flex: 5, child: info),
+                  if (!compact)
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            pricing,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: InkColors.muted,
+                            ),
+                          ),
+                          quoteButton,
+                        ],
+                      ),
+                    ),
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      store.money(item.totalFor(guests)),
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        color: InkColors.ink,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: compact ? 32 : 50, child: menu),
+                ],
+              ),
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

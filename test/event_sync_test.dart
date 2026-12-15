@@ -181,6 +181,81 @@ void main() {
       await partner.book.join(code: invite.code, device: 'Sam on iPhone');
     }
 
+    test('navigation stays on each device while budget order syncs', () async {
+      int revision(_Device device) {
+        final data = jsonDecode(device.disk) as Json;
+        final row = (data['events'] as List).cast<Json>().singleWhere(
+          (e) => e['id'] == data['active'],
+        );
+        final access = row['access'] as Json;
+        expect(access.containsKey('base'), isFalse);
+        return access['revision'] as int;
+      }
+
+      for (final option in PlannerStore.sample().options) {
+        owner.plan.saveOption(option);
+      }
+      owner.plan
+        ..selectOption('willow')
+        ..selectDisplayCurrency('EUR')
+        ..toggleFavoriteCurrency('GBP');
+      await owner.uploaded();
+      await join();
+      expect(partner.plan.selectedOptionId, 'glass');
+      expect(partner.plan.favoriteCurrencies, isEmpty);
+      expect(partner.plan.displayCurrencyCode, 'USD');
+      final initial = revision(owner);
+      partner.plan
+        ..selectOption('seaside')
+        ..selectDisplayCurrency('CAD')
+        ..toggleFavoriteCurrency('CAD');
+      owner.plan.selectOption('glass');
+      await partner.uploaded();
+      await owner.uploaded();
+      expect(revision(owner), initial);
+      expect(revision(partner), initial);
+      await partner.restart();
+      await partner.uploaded();
+      expect(revision(partner), initial);
+      expect(partner.plan.selectedOptionId, 'seaside');
+      expect(partner.plan.displayCurrencyCode, 'CAD');
+
+      owner.plan.reorderOption('willow', relativeToId: 'glass', after: false);
+      await owner.uploaded();
+      await partner.until(
+        () => partner.plan.options.first.id == 'willow',
+        'the new option order',
+      );
+      expect(partner.plan.selectedOptionId, 'seaside');
+      expect(partner.plan.favoriteCurrencies, ['CAD']);
+      expect(revision(partner), initial + 1);
+
+      partner.plan.reorderItem(
+        'seaside',
+        'seaside-0',
+        relativeToId: 'seaside-4',
+        after: true,
+      );
+      await partner.uploaded();
+      await owner.until(
+        () => owner.plan.options.last.items.last.id == 'seaside-0',
+        'the new item order',
+      );
+      expect(owner.plan.selectedOptionId, 'glass');
+      expect(owner.plan.displayCurrencyCode, 'EUR');
+      expect(owner.plan.favoriteCurrencies, ['GBP']);
+      expect(revision(owner), initial + 2);
+
+      owner.plan.deleteOption('seaside');
+      await owner.uploaded();
+      await partner.until(
+        () => partner.plan.options.length == 2,
+        'removal of the open option',
+      );
+      expect(partner.plan.selectedOptionId, 'willow');
+      expect(owner.plan.selectedOptionId, 'glass');
+    });
+
     test('presence updates while editing without saving the plan', () async {
       await owner.sees([owner]);
       final initialPlan = owner.plan.exportJson();
@@ -545,6 +620,7 @@ void main() {
       await owner.uploaded();
       expect(partner.plan.budget, 5000);
       partner.plan.setBudget(4200, 'USD');
+      partner.plan.selectDisplayCurrency('GBP');
       await partner.plan.saved;
       partner.book.editing(false);
       await partner.until(
@@ -557,6 +633,7 @@ void main() {
       expect(partner.status, EventSync.live);
       expect(partner.plan.budget, 6000);
       await partner.restart();
+      expect(partner.plan.displayCurrencyCode, 'GBP');
       final copy = partner.book.events.singleWhere(
         (e) => e.store.budget == 4200,
       );

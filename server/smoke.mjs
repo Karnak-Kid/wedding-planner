@@ -77,15 +77,43 @@ try {
       await shown('Just you');
       assert(!(await nodes()).some(n => nameOf(n).includes('Test owner')));
       console.log('Browser presence updated while the panel was open. Only active devices appeared.');
-      await request(path,'PUT',owner.token,{revision:3,plan:{...plan,budget:350}},200);
+      const options = ['Garden', 'Lounge', 'Terrace'].map(name => ({
+        id: name.toLowerCase(), name, description: '', guests: 20, items: [],
+      }));
+      await request(path,'PUT',owner.token,{revision:3,plan:{...plan,budget:350,options}},200);
       await until('a live budget edit in the browser',async () => current(await library()).plan.budget === 350);
       await button(/^Close$/);
+      await box('group', /^Selected Garden\b/);
+      await clickControl('group', /^Lounge\b/);
+      await box('group', /^Selected Lounge\b/);
+      const local = current(await library());
+      assert.equal(local.plan.selectedOptionId, 'lounge');
+      assert.equal(local.access.revision, 4);
+      assert(!Object.hasOwn(local.access, 'base'), 'Browsing must not queue an edit');
+      await request(path+'?after=4&wait=1','GET',owner.token,undefined,204);
+
+      // Move the selected card to a different index without putting it first.
+      // A reset to the first card or a selection based on index would both fail.
+      const reordered = [options[2], options[0], options[1]];
+      await request(path,'PUT',owner.token,{revision:4,plan:{...plan,budget:450,options:reordered}},200);
+      await until('a reordered budget in the browser', async () => current(await library()).plan.budget === 450);
+      const updated = current(await library());
+      assert.equal(updated.access.revision, 5);
+      assert.deepEqual(updated.plan.options, reordered);
+      assert.equal(updated.plan.selectedOptionId, 'lounge');
+      await box('group', /^Selected Lounge\b/);
       await button(/^Notes$/);
       await button(/^New note$/);
       await type(/^Title\b/, 'Browser note');
       await button(/^Save note$/);
-      const latest = await request(path+'?after=4&wait=8','GET',owner.token,undefined,200);
+      const latest = await request(path+'?after=5&wait=8','GET',owner.token,undefined,200);
+      assert.equal(latest.revision, 6);
       assert.equal(latest.plan.notes[0].title, 'Browser note');
+      assert.deepEqual(latest.plan.options, reordered);
+      for (const key of ['selectedOptionId', 'displayCurrencyCode', 'favoriteCurrencies']) {
+        assert(!Object.hasOwn(latest.plan, key), 'Owner received the browser’s ' + key);
+      }
+      console.log('The browser kept its selected option across a shared reorder and saved a note without sharing its view.');
       const secondSession = randomBytes(16).toString('hex');
       const heartbeat = after => request(presence,'POST',owner.token,
         {session:secondSession, after, wait:8},200);

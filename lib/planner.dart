@@ -668,10 +668,54 @@ class PlannerStore extends ChangeNotifier {
   }
 
   void selectOption(String id) {
-    if (_options.any((e) => e.id == id)) {
+    if (id != selectedOptionId && _options.any((e) => e.id == id)) {
       selectedOptionId = id;
       _changed();
     }
+  }
+
+  // Resolve both ends against the latest list. A remote insertion during a
+  // drag must never turn an old screen index into a move of a different row.
+  static bool _moveRelative<T extends Identified>(
+    List<T> rows,
+    String id,
+    String anchor,
+    bool after,
+  ) {
+    if (id == anchor) return false;
+    final from = rows.indexWhere((row) => row.id == id);
+    final target = rows.indexWhere((row) => row.id == anchor);
+    if (from < 0 || target < 0) return false;
+    final to = target + (after ? 1 : 0) - (from < target ? 1 : 0);
+    if (from == to) return false;
+    rows.insert(to, rows.removeAt(from));
+    return true;
+  }
+
+  bool reorderOption(
+    String id, {
+    required String relativeToId,
+    required bool after,
+  }) {
+    if (!_moveRelative(_options, id, relativeToId, after)) return false;
+    _changed();
+    return true;
+  }
+
+  bool reorderItem(
+    String optionId,
+    String id, {
+    required String relativeToId,
+    required bool after,
+  }) {
+    final index = _options.indexWhere((option) => option.id == optionId);
+    if (index < 0) return false;
+    final option = _options[index];
+    final items = option.items.toList();
+    if (!_moveRelative(items, id, relativeToId, after)) return false;
+    _options[index] = option.copyWith(items: List.unmodifiable(items));
+    _changed();
+    return true;
   }
 
   void _upsert<T extends Identified>(List<T> list, T value) {
@@ -940,6 +984,39 @@ class PlannerStore extends ChangeNotifier {
   String exportJson({bool pretty = false}) =>
       _exportJson(_options, indent: pretty ? '  ' : null);
 
+  /// Separate this device's view from the event before sending or merging it.
+  /// Backups and the private library still contain both.
+  static Json takeView(Json plan) => {
+    'selectedOptionId': plan.remove('selectedOptionId'),
+    'displayCurrencyCode': plan.remove('displayCurrencyCode'),
+    'favoriteCurrencies': plan.remove('favoriteCurrencies'),
+  };
+
+  /// Reattach local preferences to validated shared data. An option or
+  /// currency rate may have disappeared since this device last saw it.
+  static String withView(Json content, Json view) {
+    final options = (content['options'] as List).cast<Json>();
+    final selected = view['selectedOptionId'];
+    final base = content['currencyCode'] as String;
+    final display = view['displayCurrencyCode'];
+    final rates = content['customCurrencyRates'] as Json? ?? const {};
+    final canDisplay =
+        display is String &&
+        _supportedCurrency(base, display) &&
+        (rates[display] ?? _referenceRate(base, display)) != null;
+    return jsonEncode({
+      ...content,
+      'selectedOptionId': options.any((v) => v['id'] == selected)
+          ? selected
+          : options.firstOrNull?['id'],
+      'displayCurrencyCode': canDisplay ? display : base,
+      'favoriteCurrencies': [
+        for (final code in (view['favoriteCurrencies'] as List? ?? const []))
+          if (code is String && _supportedCurrency(base, code)) code,
+      ],
+    });
+  }
+
   /// A file from another device may exceed the storage available here.
   /// Apply a reviewed backup only once its complete write has succeeded.
   Future<bool> replaceWithBackup(PlannerStore reviewed) async {
@@ -959,11 +1036,8 @@ class PlannerStore extends ChangeNotifier {
   String _exportJson(List<BudgetOption> options, {String? indent}) =>
       JsonEncoder.withIndent(indent).convert({
         'version': 1,
-        'selectedOptionId': selectedOptionId,
         'budget': budget,
         'currencyCode': currencyCode,
-        'displayCurrencyCode': _displayCurrency,
-        'favoriteCurrencies': favoriteCurrencies,
         'customCurrencyRates': _customRates,
         'weddingName': weddingName,
         'weddingDate': weddingDate?.toIso8601String(),
@@ -977,6 +1051,9 @@ class PlannerStore extends ChangeNotifier {
             for (final side in GuestSide.values)
               if (_manualGuestOrder.contains(side)) side.name,
           ],
+        'selectedOptionId': selectedOptionId,
+        'displayCurrencyCode': _displayCurrency,
+        'favoriteCurrencies': favoriteCurrencies,
       });
   void restore(String snapshot, {bool persist = true}) {
     // Parse the entire backup before replacing the user's open plan.

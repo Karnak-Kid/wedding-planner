@@ -42,6 +42,11 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
+  <style>
+    /* Keep the browser from taking over a drag as a scroll when Flutter
+       exposes the grips in its accessibility tree. */
+    [flt-semantics-identifier^="budget-reorder-"] { touch-action: none; }
+  </style>
   <title>Everafter | Event planner</title>
   <link rel="manifest" href="manifest.json">
 </head>

@@ -63,7 +63,15 @@ async function readBody(request, limit = maxBytes) {
   }
 }
 
-function planText(plan) {
+// Old native builds still send their view with each edit. Keep it private to
+// that membership even on conflict responses. Updated clients omit these
+// fields entirely. Also filter snapshots saved before the upgrade on read.
+function splitPlan(plan) {
+  const { selectedOptionId, displayCurrencyCode, favoriteCurrencies, ...content } = plan;
+  return { content, view: { selectedOptionId, displayCurrencyCode, favoriteCurrencies } };
+}
+
+function preparePlan(plan) {
   // Only a single export can be shared. Reject an accidental upload of an
   // entire event list or its credentials. Clients also check domain details.
   check(record(plan) && plan.version === 1 && Object.keys(plan).every(k => planKeys.has(k)) &&
@@ -79,7 +87,21 @@ function planText(plan) {
       seen.add(item.id);
     }
   }
-  return JSON.stringify(plan);
+  const { content, view } = splitPlan(plan);
+  return { text: JSON.stringify(content), view };
+}
+
+function saveLegacyView(db, memberId, view, plan) {
+  if (view.selectedOptionId === undefined && view.displayCurrencyCode === undefined &&
+      view.favoriteCurrencies === undefined) {
+    db.exec('DELETE FROM legacy_views WHERE member_id = ?', memberId);
+    return;
+  }
+  const json = JSON.stringify({
+    view, base: plan.currencyCode, custom: !!plan.customCurrencyRates?.[view.displayCurrencyCode],
+  });
+  check(json.length <= 16384);
+  db.exec('INSERT OR REPLACE INTO legacy_views (member_id, contents) VALUES (?,?)', memberId, json);
 }
 
 function deviceName(value) {
@@ -100,6 +122,10 @@ function setup(db) {
     name TEXT NOT NULL, owner INTEGER NOT NULL CHECK (owner IN (0,1))
   ) STRICT`);
   db.exec('CREATE INDEX IF NOT EXISTS members_by_event ON members(event_id)');
+  db.exec(`CREATE TABLE IF NOT EXISTS legacy_views (
+    member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+    contents TEXT NOT NULL
+  ) STRICT`);
   db.exec(`CREATE TABLE IF NOT EXISTS snapshots (
     event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
     part INTEGER NOT NULL, contents TEXT NOT NULL, PRIMARY KEY (event_id,part)
@@ -122,12 +148,25 @@ function saveParts(db, eventId, text) {
   }
 }
 
-function readPlan(db, eventId) {
+function readPlan(db, eventId, memberId) {
   let text = '';
   for (const row of db.exec('SELECT contents FROM snapshots WHERE event_id = ? ORDER BY part', eventId)) {
     text += row.contents;
   }
-  return JSON.parse(text);
+  const { content } = splitPlan(JSON.parse(text));
+  if (!memberId) return content;
+  const saved = first(db, 'SELECT contents FROM legacy_views WHERE member_id = ?', memberId);
+  if (!saved) return content;
+  const { view, base, custom } = JSON.parse(saved.contents);
+  if (view.selectedOptionId !== undefined &&
+      !content.options.some(option => option.id === view.selectedOptionId)) {
+    view.selectedOptionId = content.options[0]?.id ?? null;
+  }
+  if (base !== content.currencyCode || (custom && !content.customCurrencyRates?.[view.displayCurrencyCode])) {
+    delete view.displayCurrencyCode;
+  }
+  if (base !== content.currencyCode) delete view.favoriteCurrencies;
+  return { ...content, ...view };
 }
 
 function first(db, query, ...args) {
@@ -139,14 +178,14 @@ function registerDevice(db, device, { plan, invite }) {
   const memberId = randomUUID();
   const token = secret();
   const owner = plan !== undefined;
-  const text = owner ? planText(plan) : null;
+  const prepared = owner ? preparePlan(plan) : null;
   return db.transaction(() => {
     let eventId, revision;
     if (owner) {
       eventId = randomUUID();
       revision = 1;
       db.exec('INSERT INTO events (id) VALUES (?)', eventId);
-      saveParts(db, eventId, text);
+      saveParts(db, eventId, prepared.text);
     } else {
       // A concurrent claim, cancellation or expiration must never produce a
       // second membership. A failed grant rolls back consumption of the code.
@@ -161,6 +200,7 @@ function registerDevice(db, device, { plan, invite }) {
     }
     db.exec('INSERT INTO members (id,event_id,token_hash,name,owner) VALUES (?,?,?,?,?)',
       memberId, eventId, tokenHash(token), device, owner ? 1 : 0);
+    if (owner) saveLegacyView(db, memberId, prepared.view, plan);
     return { eventId, token, memberId, role: owner ? 'owner' : 'editor', revision, plan };
   });
 }
@@ -292,23 +332,26 @@ export function makeService(db, createKey, origin) {
       }
       const revision = current();
       if (revision === after) return send(204);
-      return send(200, { revision, plan: readPlan(db, eventId) });
+      return send(200, { revision, plan: readPlan(db, eventId, member.id) });
     }
 
     if (action === undefined && method === 'PUT') {
       const { revision, plan } = await readBody(request);
       check(Number.isSafeInteger(revision) && revision > 0);
       authorize(); // The member may have been revoked while uploading.
-      const text = planText(plan);
+      const { text, view } = preparePlan(plan);
       const updated = db.transaction(() => {
         const next = first(db, `
           UPDATE events SET revision = revision + 1
           WHERE id = ? AND revision = ? RETURNING revision
         `, eventId, revision);
-        if (next) saveParts(db, eventId, text);
+        if (next) {
+          saveParts(db, eventId, text);
+          saveLegacyView(db, member.id, view, plan);
+        }
         return next;
       });
-      if (!updated) return send(409, { revision: current(), plan: readPlan(db, eventId) });
+      if (!updated) return send(409, { revision: current(), plan: readPlan(db, eventId, member.id) });
       plans.notify(eventId);
       return send(200, updated);
     }

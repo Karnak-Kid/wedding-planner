@@ -29,6 +29,12 @@ Tap the star beside a name to include that guest and their companions in **Likel
 
 To change the order, drag the dotted grip on the left of a guest up or down within that side’s list. You can start moving immediately with a mouse or your finger. Click or tap the name to edit the guest, or swipe over the name to scroll on a touchscreen. You can also focus a guest with the keyboard and use **Alt + Up** or **Alt + Down**. Existing lists keep their alphabetical order until you rearrange them. Once a side has a custom order, new guests on that side appear at the end.
 
+### Rearrange the budget
+
+Drag the dotted grip on a wedding option to its new position. Under **Cost breakdown**, drag a line item up or down within its option. On a phone, hold the grip near the edge to scroll. You can also open the card or row menu and choose **Move earlier** or **Move later** for options, or **Move up** or **Move down** for items.
+
+With keyboard focus on a card or row, hold **Alt** (**Option** on Mac) and use **Left** or **Right** for options, or **Up** or **Down** for items. Each item keeps its quotes and prices. The new order syncs with other editors. Each person keeps their own selected option.
+
 ### Guest list CSV files
 
 Use **Export CSV** to save both lists in their displayed order. Importing into an empty guest list or replacing the list restores the order of the rows within each side. Merging into a populated list keeps existing custom positions. To import a spreadsheet, save it as UTF-8 CSV. Use one row per named guest and enter `bride` or `groom` for the side. The `additional_guests` column is optional and defaults to zero.

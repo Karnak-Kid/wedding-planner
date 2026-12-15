@@ -76,9 +76,7 @@ void main() {
   test('unchanged and identical edits preserve canonical snapshots', () {
     local
       ..setWedding('Reception', DateTime(2029, 7, 2))
-      ..saveGuest(_guest('Pat'))
-      ..toggleFavoriteCurrency('EUR')
-      ..selectOption('willow');
+      ..saveGuest(_guest('Pat'));
     for (final (a, b) in [(local, base), (base, local), (local, local)]) {
       expect(_merge(base, a, b).exportJson(), local.exportJson());
     }
@@ -239,14 +237,45 @@ void main() {
       _copy(empty)..saveOption(_venue('two')),
     );
     expect(merged.options.map((option) => option.id), ['two', 'one']);
-    expect(merged.selectedOptionId, 'two');
+    expect(merged.selectedOptionId, 'one');
   });
 
-  test('a selection cannot silently fall back to a different venue', () {
+  test('each selection stays local until its venue is removed', () {
     local.selectOption('willow');
+    remote.selectOption('seaside');
+    expect(_merge(base, local, remote).selectedOptionId, 'willow');
+    expect(_merge(base, remote, local).selectedOptionId, 'seaside');
     remote.deleteOption('willow');
+    expect(_merge(base, local, remote).selectedOptionId, 'glass');
+    expect(_merge(base, remote, local).selectedOptionId, 'seaside');
+    local.saveOption(local.selectedOption!.copyWith(guests: 40));
     _conflict(base, local, remote);
-    _conflict(base, local, _copy(base)..selectOption('seaside'));
+  });
+
+  test('budget order and independent edits merge by ID', () {
+    local
+      ..selectOption('seaside')
+      ..reorderOption('seaside', relativeToId: 'glass', after: false)
+      ..reorderItem('glass', 'glass-0', relativeToId: 'glass-4', after: true);
+    final glass = remote.selectedOption!;
+    remote.saveOption(
+      glass.copyWith(
+        items: [
+          glass.items.first.copyWith(amount: 1234),
+          ...glass.items.skip(1),
+          glass.items.last.copyWith(id: 'new'),
+        ],
+      ),
+    );
+    final merged = _merge(base, local, remote);
+    expect(merged.selectedOptionId, 'seaside');
+    expect(merged.options.map((o) => o.id), ['seaside', 'glass', 'willow']);
+    final items = merged.options[1].items;
+    expect(items[4].id, 'glass-0');
+    expect(items[4].amount, 1234);
+    expect(items.last.id, 'new');
+    remote.reorderOption('willow', relativeToId: 'glass', after: false);
+    _conflict(base, local, remote);
   });
 
   test('quote price changes combine with selecting a different quote', () {
@@ -353,33 +382,42 @@ void main() {
     expect(result.items.last.id, 'new');
   });
 
-  test(
-    'currency additions and removals combine, incompatible prices do not',
-    () {
-      base.toggleFavoriteCurrency('GBP');
-      local = _copy(base)
-        ..toggleFavoriteCurrency('GBP')
-        ..toggleFavoriteCurrency('EUR')
-        ..selectDisplayCurrency('EUR', rate: .9)
-        ..selectDisplayCurrency('USD');
-      remote = _copy(base)
-        ..toggleFavoriteCurrency('CAD')
-        ..selectDisplayCurrency('CAD', rate: 1.3);
-      final merged = _merge(base, local, remote);
-      expect(merged.favoriteCurrencies, ['CAD', 'EUR']);
-      expect(merged.displayCurrencyCode, 'CAD');
-      expect(merged.rateFor('EUR'), .9);
-      expect(merged.rateFor('CAD'), 1.3);
-      _conflict(base, local, _copy(base)..setBudget(5000, 'GBP'));
-    },
-  );
+  test('display preferences stay local while exchange rate edits combine', () {
+    base.toggleFavoriteCurrency('GBP');
+    local = _copy(base)
+      ..toggleFavoriteCurrency('GBP')
+      ..toggleFavoriteCurrency('EUR')
+      ..selectDisplayCurrency('EUR', rate: .9)
+      ..selectDisplayCurrency('USD');
+    remote = _copy(base)
+      ..toggleFavoriteCurrency('CAD')
+      ..selectDisplayCurrency('CAD', rate: 1.3);
+    final merged = _merge(base, local, remote);
+    expect(merged.favoriteCurrencies, ['EUR']);
+    expect(merged.displayCurrencyCode, 'USD');
+    final other = _merge(base, remote, local);
+    expect(other.favoriteCurrencies, ['GBP', 'CAD']);
+    expect(other.displayCurrencyCode, 'CAD');
+    expect(merged.rateFor('EUR'), .9);
+    expect(merged.rateFor('CAD'), 1.3);
+    _conflict(base, local, _copy(base)..setBudget(5000, 'GBP'));
+  });
+
+  test('a missing custom conversion falls back to the event currency', () {
+    final legacy = PlannerStore()
+      ..setBudget(100, 'ZZZ')
+      ..selectDisplayCurrency('USD', rate: .25);
+    final updated = _copy(legacy)..resetRate('USD');
+    final merged = _merge(legacy, legacy, updated);
+    expect(merged.displayCurrencyCode, 'ZZZ');
+    expect(merged.rateFor('USD'), isNull);
+  });
 
   test('corrupt data never becomes a valid replacement by falling back', () {
     final original = base.exportJson();
     for (final payload in [
       'invalid',
       jsonEncode(jsonDecode(original)..['version'] = 2),
-      jsonEncode(jsonDecode(original)..['selectedOptionId'] = 'gone'),
       jsonEncode(jsonDecode(original)..['weddingDate'] = '2027-06-22'),
       jsonEncode(jsonDecode(original)..['budget'] = -1),
     ]) {

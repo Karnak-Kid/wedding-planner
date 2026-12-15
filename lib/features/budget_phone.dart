@@ -179,22 +179,22 @@ class _OptionStrip extends StatefulWidget {
     required this.options,
     required this.selected,
     required this.onSelect,
-    required this.card,
+    required this.cards,
   });
 
   final double width;
   final List<BudgetOption> options;
   final String selected;
   final ValueChanged<String> onSelect;
-  final Widget Function(BudgetOption venue) card;
+  final Widget Function(double width, ValueChanged<String> onMoved) cards;
 
   @override
   State<_OptionStrip> createState() => _OptionStripState();
 }
 
 class _OptionStripState extends State<_OptionStrip> {
-  static const _gap = 12.0;
   final _scroll = ScrollController(keepScrollOffset: false);
+  String? _movedId;
 
   double get _cardWidth => widget.options.length == 1
       ? widget.width
@@ -209,18 +209,37 @@ class _OptionStripState extends State<_OptionStrip> {
   @override
   void didUpdateWidget(_OptionStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final moved = _movedId;
+    _movedId = null;
     if (widget.selected != oldWidget.selected ||
-        widget.width != oldWidget.width ||
-        widget.options.length != oldWidget.options.length) {
+        widget.width != oldWidget.width) {
       _reveal(animate: widget.width == oldWidget.width);
+    } else if (moved != null) {
+      _reveal(animate: true, id: moved);
+    } else if (_scroll.hasClients &&
+        !_scroll.position.isScrollingNotifier.value) {
+      // Another editor may have changed the order while we're browsing.
+      // Keep the visible card in place, even if it isn't the selected one.
+      final index = (_scroll.offset / (_cardWidth + _optionGap)).round().clamp(
+        0,
+        oldWidget.options.length - 1,
+      );
+      final visible = oldWidget.options[index].id;
+      if (index >= widget.options.length ||
+          widget.options[index].id != visible) {
+        _reveal(animate: false, id: visible);
+      }
     }
   }
 
-  void _reveal({required bool animate}) {
+  void _reveal({required bool animate, String? id}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
-      final index = widget.options.indexWhere((v) => v.id == widget.selected);
-      final target = (index * (_cardWidth + _gap)).clamp(
+      final index = widget.options.indexWhere(
+        (v) => v.id == (id ?? widget.selected),
+      );
+      if (index < 0) return;
+      final target = (index * (_cardWidth + _optionGap)).clamp(
         0.0,
         _scroll.position.maxScrollExtent,
       );
@@ -304,19 +323,8 @@ class _OptionStripState extends State<_OptionStrip> {
         SingleChildScrollView(
           controller: _scroll,
           scrollDirection: Axis.horizontal,
-          physics: _CardPhysics(_cardWidth + _gap),
-          child: Row(
-            spacing: _gap,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final venue in options)
-                SizedBox(
-                  key: ValueKey(venue.id),
-                  width: _cardWidth,
-                  child: widget.card(venue),
-                ),
-            ],
-          ),
+          physics: _CardPhysics(_cardWidth + _optionGap),
+          child: widget.cards(_cardWidth, (id) => _movedId = id),
         ),
       ],
     );

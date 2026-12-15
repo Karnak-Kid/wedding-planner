@@ -87,6 +87,7 @@ void main() {
       await _open(tester, store, const Size(320, 640));
       Future<void> tap(Finder control) async {
         await tester.ensureVisible(control);
+        await tester.pumpAndSettle();
         await tester.tap(control);
         await tester.pumpAndSettle();
       }

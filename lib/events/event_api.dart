@@ -89,16 +89,32 @@ class AccessCode {
       AccessCode(EventHost.read(data), _required(data, key, _secret));
 }
 
+String sharedContent(String snapshot) {
+  final plan = jsonDecode(snapshot) as Json;
+  PlannerStore.takeView(plan);
+  return jsonEncode(plan);
+}
+
 class RemotePlan {
   RemotePlan(this.revision, this.plan);
   final int revision;
+  // The common ancestor never includes an editor's personal view.
   final String plan;
+
+  String onDevice([String? local]) => PlannerStore.withView(
+    jsonDecode(plan) as Json,
+    local == null ? {} : PlannerStore.takeView(jsonDecode(local) as Json),
+  );
+
   factory RemotePlan.read(Json data) {
     final revision = data['revision'] as int;
     if (revision < 1) throw const FormatException();
+    // Older hosts and saved revisions may include another editor's view.
+    final content = Map<String, dynamic>.of(data['plan'] as Json);
+    PlannerStore.takeView(content);
     final checked = PlannerStore()
-      ..restore(jsonEncode(data['plan']), persist: false);
-    return RemotePlan(revision, checked.exportJson());
+      ..restore(jsonEncode(content), persist: false);
+    return RemotePlan(revision, sharedContent(checked.exportJson()));
   }
 }
 

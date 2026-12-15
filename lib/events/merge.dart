@@ -20,28 +20,21 @@ String mergeEventPlans({
     final before = _decode(base);
     final mine = _decode(local);
     final theirs = _decode(remote);
+    PlannerStore.takeView(before);
+    final view = PlannerStore.takeView(mine);
+    PlannerStore.takeView(theirs);
     _checkCurrency(before, mine, theirs);
     _checkCurrency(before, theirs, mine);
     _checkNewGuestOrders(before, mine, theirs);
 
-    // The first venue added to a blank plan is selected automatically. Keep
-    // the server's selection when both people added a first venue offline.
-    if ((before['options'] as List).isEmpty &&
-        (mine['options'] as List).length == 1 &&
-        (theirs['options'] as List).length == 1) {
-      mine['selectedOptionId'] = theirs['selectedOptionId'];
-    }
     final result = _merge(before, mine, theirs) as Json;
     final day = _wedding(result);
     if (day != null) day['title'] = result['weddingName'];
 
     // Validate cross-field invariants (e.g. start < end, active quote exists)
-    // with the same model used when opening a saved event. Do not accept the
-    // importer's fallback selection when an editor just deleted that venue.
-    final plan = PlannerStore()..restore(jsonEncode(result), persist: false);
-    if (plan.selectedOptionId != result['selectedOptionId']) {
-      throw const EventConflict();
-    }
+    // with the same model used when opening a saved event.
+    final plan = PlannerStore()
+      ..restore(PlannerStore.withView(result, view), persist: false);
     return plan.exportJson();
   } on FormatException {
     throw const EventConflict();
@@ -142,7 +135,7 @@ Object? _merge(Object? base, Object? local, Object? remote, [String? key]) {
     return _mergeFields(base, local, remote);
   }
   if (base is List && local is List && remote is List) {
-    if (key == 'favoriteCurrencies' || key == 'manualGuestOrder') {
+    if (key == 'manualGuestOrder') {
       final old = base.cast<String>().toSet();
       final a = local.cast<String>().toSet();
       final b = remote.cast<String>().toSet();

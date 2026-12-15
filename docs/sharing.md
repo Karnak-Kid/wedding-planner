@@ -34,6 +34,10 @@ Switching events or hiding the app ends that window’s session. A device that l
 
 The Cloudflare host stays available when the owner's Mac is asleep or off. Both devices can connect over the internet without a VPN. Keep the app open to see saved changes. An open form can delay incoming edits until you close it.
 
+You can compare different wedding options at the same time. Your open tab, cursor, selected option, display currency and favorite currencies stay on your device. If someone removes the option you were viewing, Everafter opens the first remaining option. Changing the order of options or line items, choosing a quote and editing an exchange rate all update the shared event.
+
+Reload the website or update the app on each device for the new controls. Older app versions send view preferences with edits. The updated host keeps those preferences separate for each device and removes them when that device leaves or loses access.
+
 | Status | What to do |
 | --- | --- |
 | **Live** | Keep editing. Saved changes sync automatically. |
