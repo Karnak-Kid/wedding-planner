@@ -382,7 +382,7 @@ void main() {
     expect(result.items.last.id, 'new');
   });
 
-  test('display preferences stay local while exchange rate edits combine', () {
+  test('each device keeps its own rates during concurrent edits', () {
     base.toggleFavoriteCurrency('GBP');
     local = _copy(base)
       ..toggleFavoriteCurrency('GBP')
@@ -391,6 +391,7 @@ void main() {
       ..selectDisplayCurrency('USD');
     remote = _copy(base)
       ..toggleFavoriteCurrency('CAD')
+      ..selectDisplayCurrency('EUR', rate: .8)
       ..selectDisplayCurrency('CAD', rate: 1.3);
     final merged = _merge(base, local, remote);
     expect(merged.favoriteCurrencies, ['EUR']);
@@ -399,18 +400,28 @@ void main() {
     expect(other.favoriteCurrencies, ['GBP', 'CAD']);
     expect(other.displayCurrencyCode, 'CAD');
     expect(merged.rateFor('EUR'), .9);
-    expect(merged.rateFor('CAD'), 1.3);
-    _conflict(base, local, _copy(base)..setBudget(5000, 'GBP'));
+    expect(merged.hasCustomRate('CAD'), isFalse);
+    expect(other.rateFor('EUR'), .8);
+    expect(other.rateFor('CAD'), 1.3);
+    final replacement = _copy(base)..setBudget(5000, 'GBP');
+    final replaced = _merge(base, local, replacement);
+    expect(replaced.currencyCode, 'GBP');
+    expect(replaced.hasCustomRate('EUR'), isFalse);
+    local.setBudget(2000, 'USD');
+    _conflict(base, local, replacement);
   });
 
-  test('a missing custom conversion falls back to the event currency', () {
+  test('a rate reset affects only the editor who reset it', () {
     final legacy = PlannerStore()
       ..setBudget(100, 'ZZZ')
       ..selectDisplayCurrency('USD', rate: .25);
     final updated = _copy(legacy)..resetRate('USD');
     final merged = _merge(legacy, legacy, updated);
-    expect(merged.displayCurrencyCode, 'ZZZ');
-    expect(merged.rateFor('USD'), isNull);
+    expect(merged.displayCurrencyCode, 'USD');
+    expect(merged.rateFor('USD'), .25);
+    final reset = _merge(legacy, updated, legacy);
+    expect(reset.displayCurrencyCode, 'ZZZ');
+    expect(reset.rateFor('USD'), isNull);
   });
 
   test('corrupt data never becomes a valid replacement by falling back', () {

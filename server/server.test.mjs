@@ -123,8 +123,10 @@ test('event data is private to each membership, including across host restarts',
 test('legacy views are private to one member across edits, conflicts and restarts', async t => {
   const { call, create, invite, redeem, restart, dir } = await fixture(t);
   const content = { ...plan, options: [{ id: 'a' }, { id: 'b' }] };
-  const mine = { selectedOptionId: 'b', displayCurrencyCode: 'CAD', favoriteCurrencies: ['GBP'] };
-  const theirs = { selectedOptionId: 'a', displayCurrencyCode: 'EUR', favoriteCurrencies: ['EUR'] };
+  const mine = { selectedOptionId: 'b', displayCurrencyCode: 'CAD', favoriteCurrencies: ['GBP'],
+    customCurrencyRates: { CAD: 1.35 } };
+  const theirs = { selectedOptionId: 'a', displayCurrencyCode: 'EUR', favoriteCurrencies: ['EUR'],
+    customCurrencyRates: { CAD: 1.32, EUR: 0.85 } };
   const owner = await create({ ...content, ...mine });
   const editor = await redeem(await invite(owner));
   assert.deepEqual(editor.plan, content);

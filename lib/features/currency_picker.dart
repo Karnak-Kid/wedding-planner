@@ -155,7 +155,7 @@ class _CurrencyPickerState extends State<_CurrencyPicker> {
             ),
             if (!typing) ...[
               Text(
-                'Your original prices stay in ${store.currencyCode}. Star currencies to keep them at the top.',
+                'Your currency and rates apply only on this device. Prices stay in ${store.currencyCode}.',
                 style: const TextStyle(
                   fontSize: 13,
                   color: InkColors.muted,

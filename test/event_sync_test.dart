@@ -256,6 +256,41 @@ void main() {
       expect(owner.plan.selectedOptionId, 'glass');
     });
 
+    test('local rates survive restart, shared edits and another device resetting its rate', () async {
+      owner.plan.selectDisplayCurrency('EUR', rate: .8);
+      await owner.plan.saved;
+      expect(owner.status, EventSync.live);
+      await join();
+      expect(partner.plan.displayCurrencyCode, 'USD');
+      expect(partner.plan.hasCustomRate('EUR'), isFalse);
+      partner.plan.selectDisplayCurrency('EUR', rate: .9);
+      await partner.plan.saved;
+      expect(partner.status, EventSync.live);
+      await partner.restart();
+      await partner.uploaded();
+      expect(partner.plan.displayRate, .9);
+      expect(owner.plan.displayRate, .8);
+
+      // A monetary edit syncs once in the original units. Each editor
+      // should see that same price at their own rate.
+      partner.plan.setBudget(
+        partner.plan.toBase(900),
+        partner.plan.currencyCode,
+      );
+      await partner.uploaded();
+      await owner.until(() => owner.plan.budget == 1000, 'the shared budget');
+      expect(owner.plan.toDisplay(owner.plan.budget), 800);
+      expect(partner.plan.toDisplay(partner.plan.budget), 900);
+      owner.plan.resetRate('EUR');
+      await owner.plan.saved;
+      expect(owner.status, EventSync.live);
+      owner.plan.saveNote(_note('Confirmed'));
+      await owner.uploaded();
+      await partner.until(() => partner.plan.notes.isNotEmpty, 'the note');
+      expect(partner.plan.displayRate, .9);
+      expect(owner.plan.hasCustomRate('EUR'), isFalse);
+    });
+
     test('presence updates while editing without saving the plan', () async {
       await owner.sees([owner]);
       final initialPlan = owner.plan.exportJson();

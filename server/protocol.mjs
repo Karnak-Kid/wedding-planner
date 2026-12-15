@@ -67,8 +67,8 @@ async function readBody(request, limit = maxBytes) {
 // that membership even on conflict responses. Updated clients omit these
 // fields entirely. Also filter snapshots saved before the upgrade on read.
 function splitPlan(plan) {
-  const { selectedOptionId, displayCurrencyCode, favoriteCurrencies, ...content } = plan;
-  return { content, view: { selectedOptionId, displayCurrencyCode, favoriteCurrencies } };
+  const { selectedOptionId, displayCurrencyCode, favoriteCurrencies, customCurrencyRates, ...content } = plan;
+  return { content, view: { selectedOptionId, displayCurrencyCode, favoriteCurrencies, customCurrencyRates } };
 }
 
 function preparePlan(plan) {
@@ -92,14 +92,11 @@ function preparePlan(plan) {
 }
 
 function saveLegacyView(db, memberId, view, plan) {
-  if (view.selectedOptionId === undefined && view.displayCurrencyCode === undefined &&
-      view.favoriteCurrencies === undefined) {
+  if (Object.values(view).every(value => value === undefined)) {
     db.exec('DELETE FROM legacy_views WHERE member_id = ?', memberId);
     return;
   }
-  const json = JSON.stringify({
-    view, base: plan.currencyCode, custom: !!plan.customCurrencyRates?.[view.displayCurrencyCode],
-  });
+  const json = JSON.stringify({ view, base: plan.currencyCode });
   check(json.length <= 16384);
   db.exec('INSERT OR REPLACE INTO legacy_views (member_id, contents) VALUES (?,?)', memberId, json);
 }
@@ -157,15 +154,16 @@ function readPlan(db, eventId, memberId) {
   if (!memberId) return content;
   const saved = first(db, 'SELECT contents FROM legacy_views WHERE member_id = ?', memberId);
   if (!saved) return content;
-  const { view, base, custom } = JSON.parse(saved.contents);
+  const { view, base } = JSON.parse(saved.contents);
   if (view.selectedOptionId !== undefined &&
       !content.options.some(option => option.id === view.selectedOptionId)) {
     view.selectedOptionId = content.options[0]?.id ?? null;
   }
-  if (base !== content.currencyCode || (custom && !content.customCurrencyRates?.[view.displayCurrencyCode])) {
+  if (base !== content.currencyCode) {
     delete view.displayCurrencyCode;
+    delete view.favoriteCurrencies;
+    delete view.customCurrencyRates;
   }
-  if (base !== content.currencyCode) delete view.favoriteCurrencies;
   return { ...content, ...view };
 }
 

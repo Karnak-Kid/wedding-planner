@@ -47,7 +47,7 @@ try {
     });
     assert.equal(otherSite.status, 403);
     assert.equal(otherSite.headers.get('Access-Control-Allow-Origin'), null);
-    await checkRelease(async ({cmd, plan: library, box, clickControl, nodes, nameOf}) => {
+    await checkRelease(async ({cmd, evaluate, plan: library, box, clickControl, nodes, nameOf}) => {
       const button = pattern => clickControl('button', pattern);
       const type = async (pattern, text) => {
         await clickControl('textbox', pattern);
@@ -86,10 +86,23 @@ try {
       await box('group', /^Selected Garden\b/);
       await clickControl('group', /^Lounge\b/);
       await box('group', /^Selected Lounge\b/);
+      await button(/^Currency · USD/);
+      await type(/Search currencies|Name or currency code/, 'EUR');
+      await button(/^Add EUR to favorites$/);
+      await button(/^Edit exchange rate for EUR$/);
+      await clickControl('textbox', /EUR per USD/);
+      await evaluate('document.querySelector("input:focus, textarea:focus").select()');
+      await cmd('Input.insertText', {text:'0.8'});
+      await button(/^Use EUR$/);
+      await shown('of €280');
       const local = current(await library());
       assert.equal(local.plan.selectedOptionId, 'lounge');
+      assert.equal(local.plan.budget, 350);
+      assert.equal(local.plan.displayCurrencyCode, 'EUR');
+      assert.deepEqual(local.plan.favoriteCurrencies, ['EUR']);
+      assert.deepEqual(local.plan.customCurrencyRates, {EUR:0.8});
       assert.equal(local.access.revision, 4);
-      assert(!Object.hasOwn(local.access, 'base'), 'Browsing must not queue an edit');
+      assert(!Object.hasOwn(local.access, 'base'), 'Browsing and currency preferences must not queue an edit');
       await request(path+'?after=4&wait=1','GET',owner.token,undefined,204);
 
       // Move the selected card to a different index without putting it first.
@@ -102,6 +115,7 @@ try {
       assert.deepEqual(updated.plan.options, reordered);
       assert.equal(updated.plan.selectedOptionId, 'lounge');
       await box('group', /^Selected Lounge\b/);
+      await shown('of €360');
       await button(/^Notes$/);
       await button(/^New note$/);
       await type(/^Title\b/, 'Browser note');
@@ -109,11 +123,13 @@ try {
       const latest = await request(path+'?after=5&wait=8','GET',owner.token,undefined,200);
       assert.equal(latest.revision, 6);
       assert.equal(latest.plan.notes[0].title, 'Browser note');
+      assert.equal(latest.plan.currencyCode, 'USD');
+      assert.equal(latest.plan.budget, 450);
       assert.deepEqual(latest.plan.options, reordered);
-      for (const key of ['selectedOptionId', 'displayCurrencyCode', 'favoriteCurrencies']) {
+      for (const key of ['selectedOptionId', 'displayCurrencyCode', 'favoriteCurrencies', 'customCurrencyRates']) {
         assert(!Object.hasOwn(latest.plan, key), 'Owner received the browser’s ' + key);
       }
-      console.log('The browser kept its selected option across a shared reorder and saved a note without sharing its view.');
+      console.log('The browser kept its selected option and vendor rate across a shared reorder and saved a note without sharing its view.');
       const secondSession = randomBytes(16).toString('hex');
       const heartbeat = after => request(presence,'POST',owner.token,
         {session:secondSession, after, wait:8},200);

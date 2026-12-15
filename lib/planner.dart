@@ -987,25 +987,31 @@ class PlannerStore extends ChangeNotifier {
   /// Separate this device's view from the event before sending or merging it.
   /// Backups and the private library still contain both.
   static Json takeView(Json plan) => {
+    // The original unit stays with shared amounts. Local conversion rates
+    // are meaningful only while the event still uses that same unit.
+    'currencyCode': plan['currencyCode'],
+    'customCurrencyRates': plan.remove('customCurrencyRates'),
     'selectedOptionId': plan.remove('selectedOptionId'),
     'displayCurrencyCode': plan.remove('displayCurrencyCode'),
     'favoriteCurrencies': plan.remove('favoriteCurrencies'),
   };
 
-  /// Reattach local preferences to validated shared data. An option or
-  /// currency rate may have disappeared since this device last saw it.
+  /// Reattach the device's view after an edit or full plan replacement.
   static String withView(Json content, Json view) {
     final options = (content['options'] as List).cast<Json>();
     final selected = view['selectedOptionId'];
     final base = content['currencyCode'] as String;
     final display = view['displayCurrencyCode'];
-    final rates = content['customCurrencyRates'] as Json? ?? const {};
+    final rates = base == view['currencyCode']
+        ? view['customCurrencyRates'] as Json? ?? const <String, dynamic>{}
+        : const <String, dynamic>{};
     final canDisplay =
         display is String &&
         _supportedCurrency(base, display) &&
         (rates[display] ?? _referenceRate(base, display)) != null;
     return jsonEncode({
       ...content,
+      'customCurrencyRates': rates,
       'selectedOptionId': options.any((v) => v['id'] == selected)
           ? selected
           : options.firstOrNull?['id'],
@@ -1038,7 +1044,6 @@ class PlannerStore extends ChangeNotifier {
         'version': 1,
         'budget': budget,
         'currencyCode': currencyCode,
-        'customCurrencyRates': _customRates,
         'weddingName': weddingName,
         'weddingDate': weddingDate?.toIso8601String(),
         'options': options.map((v) => v.toJson()).toList(),
@@ -1051,6 +1056,7 @@ class PlannerStore extends ChangeNotifier {
             for (final side in GuestSide.values)
               if (_manualGuestOrder.contains(side)) side.name,
           ],
+        'customCurrencyRates': _customRates,
         'selectedOptionId': selectedOptionId,
         'displayCurrencyCode': _displayCurrency,
         'favoriteCurrencies': favoriteCurrencies,

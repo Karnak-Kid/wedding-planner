@@ -78,14 +78,14 @@ Json? _wedding(Json data) {
   return event;
 }
 
-// A budget, estimate or custom rate entered against the old base cannot be
+// A budget or estimate entered against the old base cannot be
 // interpreted as an amount in another currency.
 void _checkCurrency(Json base, Json changed, Json other) {
   if (base['currencyCode'] == changed['currencyCode'] ||
       changed['currencyCode'] == other['currencyCode']) {
     return;
   }
-  for (final key in ['budget', 'options', 'customCurrencyRates']) {
+  for (final key in ['budget', 'options']) {
     if (!_same(base[key], other[key])) throw const EventConflict();
   }
 }
