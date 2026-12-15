@@ -76,7 +76,7 @@ void main() {
     expect(() => switched.selectChoice('missing'), throwsArgumentError);
     final fractional = _menu.copyWith(amount: 7.234);
     final perGuest = _line.withChoices([fractional], fractional.id);
-    expect(perGuest.totalFor(3), 21.69);
+    expect(perGuest.totalFor(3), closeTo(21.702, 1e-12));
     expect(fractional.totalFor(3), perGuest.totalFor(3));
     final complimentary = _menu.copyWith(amount: 0);
     expect(

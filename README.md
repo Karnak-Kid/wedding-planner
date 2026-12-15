@@ -71,7 +71,7 @@ Venue photos are included in event backups and sync with editors when you share 
 
 Choose **Currency** at the top of **Budget** and search by name or code. Select a currency to see converted totals, individual costs, and your remaining budget. Use the star beside a currency to pin it to **Favorites**. Each device saves its own selection, favorites and custom rates for each event. These settings are included in your local backups.
 
-Switching currencies preserves the prices you already entered. The picker shows the date of the [offline reference rates](docs/currency-rates.md). Use the edit icon beside a currency to enter your vendor's exchange rate. New or edited amounts are entered in the selected currency and saved to two decimal places in your plan's original currency.
+Switching currencies preserves the prices you already entered. The picker shows the date of the [offline reference rates](docs/currency-rates.md). Use the edit icon beside a currency to enter your vendor's exchange rate. Enter amounts in the selected currency. Everafter keeps the full conversion in the event’s original currency, including when it multiplies per-guest prices. Rounding happens when a price is displayed.
 
 Calendar entries can repeat daily, weekly, or monthly, with an optional last date. Series edits and deletion apply to the whole series. A monthly event on the 31st skips months without a 31st.
 

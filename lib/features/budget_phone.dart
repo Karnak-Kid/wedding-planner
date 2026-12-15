@@ -20,7 +20,7 @@ class _PhoneTotals extends StatelessWidget {
     const soft = Color(0xfff4e3e9);
     const blush = Color(0xfff1bdd1);
     final total = option?.total ?? 0.0;
-    final remaining = store.budget - total;
+    final remaining = store.remainingBudget(total);
     final guests = option?.guests ?? 0;
     final progress = store.budget > 0
         ? (total / store.budget).clamp(0.0, 1.0)

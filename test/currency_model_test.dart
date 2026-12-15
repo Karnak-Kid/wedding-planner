@@ -83,6 +83,30 @@ void main() {
     },
   );
 
+  test('conversion preserves sub-cent unit prices and whole totals', () {
+    final store = PlannerStore.sample();
+    for (final (code, rate, price) in [
+      ('EGP', 54.24098753, 10000.0),
+      ('EGP', 54.25, .01),
+      ('JPY', 154.61, 1.0),
+      ('KWD', .307, 5.123),
+      ('VND', 26000.0, 1.0),
+    ]) {
+      store.selectDisplayCurrency(code, rate: rate);
+      final option = store.options.first;
+      final converted = store.toBase(price);
+      final item = option.items.first.copyWith(
+        amount: converted,
+        perGuest: true,
+      );
+      final total = option.copyWith(items: [item], guests: 100).total;
+      expect(store.toDisplay(total), closeTo(100 * price, 1e-8), reason: code);
+      store.setBudget(store.toBase(100 * price), store.currencyCode);
+      expect(store.remainingBudget(total), 0, reason: code);
+      expect(store.money(total), store.money(store.budget), reason: code);
+    }
+  });
+
   test('invalid selections cannot change the saved plan', () {
     final store = PlannerStore()..selectDisplayCurrency('EUR', rate: 0.9);
     final before = store.exportJson();

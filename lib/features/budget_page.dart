@@ -532,7 +532,7 @@ class _Summary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final total = option?.total ?? 0.0;
-    final remaining = store.budget - total;
+    final remaining = store.remainingBudget(total);
     const soft = Color(0xffeedee4);
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -1836,7 +1836,7 @@ class _MoneyEntry {
 
   String get initial {
     if (original == null) return '';
-    final amount = original! * rate;
+    final amount = PlannerStore.convertForDisplay(original!, rate);
     return amount.toStringAsFixed(
       amount == amount.truncateToDouble() ? 0 : digits,
     );
@@ -1844,7 +1844,7 @@ class _MoneyEntry {
 
   String? get helper => currency == base
       ? null
-      : 'Entered in $currency and saved in $base, rounded to the nearest 0.01 $base.';
+      : 'Enter the price in $currency. Everafter converts it to $base for the budget.';
 
   ({double? amount, String? error}) read(String text) {
     final value = text.trim();
@@ -1868,11 +1868,9 @@ class _MoneyEntry {
     if (!stored.isFinite || stored > 10000000000) {
       return (amount: null, error: 'The maximum is 10,000,000,000 $base.');
     }
-    final rounded = (stored * 100).round() / 100;
-    if (input > 0 && rounded == 0) {
-      return (amount: null, error: 'This amount rounds to zero in $base.');
-    }
-    return (amount: rounded, error: null);
+    // One cent of the original currency can be worth many units of the
+    // selected currency. Keep the full conversion, including for small prices.
+    return (amount: stored, error: null);
   }
 }
 

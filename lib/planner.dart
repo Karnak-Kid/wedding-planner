@@ -51,8 +51,13 @@ abstract interface class Identified {
   String get id;
 }
 
-int _costCents(double amount, bool perGuest, int guests) =>
-    (amount * 100).round() * (perGuest ? guests : 1);
+// Preserve exact cent arithmetic for ordinary prices without discarding
+// fractions of a cent on a converted unit price before multiplication.
+double _costTotal(double amount, bool perGuest, int guests) {
+  if (!perGuest || guests == 1) return amount;
+  final cents = (amount * 100).round();
+  return cents / 100 == amount ? cents * guests / 100 : amount * guests;
+}
 
 /// One quoted price for a line item, in the plan's base currency.
 @immutable
@@ -70,8 +75,7 @@ class CostChoice implements Identified {
   final double amount;
   final bool perGuest, isExample;
 
-  int centsFor(int guests) => _costCents(amount, perGuest, guests);
-  double totalFor(int guests) => centsFor(guests) / 100;
+  double totalFor(int guests) => _costTotal(amount, perGuest, guests);
 
   CostChoice copyWith({
     String? id,
@@ -141,8 +145,7 @@ class CostItem implements Identified {
   final List<CostChoice> choices;
   final CostChoice? selectedChoice;
   String? get selectedChoiceId => selectedChoice?.id;
-  int centsFor(int guests) => _costCents(amount, perGuest, guests);
-  double totalFor(int guests) => centsFor(guests) / 100;
+  double totalFor(int guests) => _costTotal(amount, perGuest, guests);
 
   CostItem withChoices(List<CostChoice> choices, String selectedId) {
     final frozen = List<CostChoice>.unmodifiable(choices);
@@ -278,8 +281,20 @@ class BudgetOption implements Identified {
   final String? photoBase64;
   final int guests;
   final List<CostItem> items;
-  double get total =>
-      items.fold<int>(0, (sum, item) => sum + item.centsFor(guests)) / 100;
+  double get total {
+    var cents = 0.0, converted = 0.0;
+    for (final item in items) {
+      final price = item.totalFor(guests);
+      final wholeCents = (price * 100).roundToDouble();
+      if (wholeCents / 100 == price) {
+        cents += wholeCents;
+      } else {
+        converted += price;
+      }
+    }
+    return cents / 100 + converted;
+  }
+
   BudgetOption copyWith({
     String? id,
     String? name,
@@ -572,8 +587,21 @@ class PlannerStore extends ChangeNotifier {
   bool hasCustomRate(String code) => _customRates.containsKey(code);
   double get displayRate => rateFor(_displayCurrency)!;
 
-  double toDisplay(num stored) => stored * displayRate;
+  // Undo floating point noise around whole amounts, e.g. 9999.999999999998
+  // after converting a price to the event currency and back.
+  static double convertForDisplay(num stored, double rate) {
+    final amount = stored * rate;
+    final whole = amount.roundToDouble();
+    return (amount - whole).abs() <= amount.abs() * 1e-15 ? whole : amount;
+  }
+
+  double toDisplay(num stored) => convertForDisplay(stored, displayRate);
   double toBase(num displayed) => displayed / displayRate;
+
+  double remainingBudget(double total) {
+    final difference = budget - total;
+    return difference.abs() <= budget * 1e-15 ? 0 : difference;
+  }
 
   String money(num value) {
     final converted = toDisplay(value);

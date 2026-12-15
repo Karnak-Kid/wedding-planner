@@ -291,6 +291,37 @@ void main() {
       expect(owner.plan.hasCustomRate('EUR'), isFalse);
     });
 
+    test('EGP prices keep their precision after a USD editor saves', () async {
+      await join();
+      owner.plan.selectDisplayCurrency('EGP');
+      final deposit = owner.plan.toBase(10000);
+      final option = PlannerStore.sample().options.first;
+      owner.plan.saveOption(
+        option.copyWith(
+          items: [
+            option.items.first.copyWith(amount: deposit),
+            option.items[1].copyWith(amount: owner.plan.toBase(100.01)),
+          ],
+        ),
+      );
+      await owner.uploaded();
+      await partner.until(() => partner.plan.options.isNotEmpty, 'EGP prices');
+      expect(partner.plan.displayCurrencyCode, 'USD');
+      final received = partner.plan.selectedOption!;
+      expect(received.items.first.amount, deposit);
+      partner.plan.saveOption(received.copyWith(description: 'Updated in USD'));
+      await partner.uploaded();
+      await owner.until(
+        () => owner.plan.selectedOption?.description == 'Updated in USD',
+        'the edited description',
+      );
+      await owner.restart();
+      await owner.uploaded();
+      final saved = owner.plan.selectedOption!;
+      expect(owner.plan.toDisplay(saved.items.first.amount), 10000);
+      expect(owner.plan.toDisplay(saved.total), 20001);
+    });
+
     test('presence updates while editing without saving the plan', () async {
       await owner.sees([owner]);
       final initialPlan = owner.plan.exportJson();
