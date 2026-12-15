@@ -131,9 +131,19 @@ jobs:
         if: matrix.target == 'Android'
         # Refresh the plugin registry to exclude development-only plugins.
         run: flutter build apk --release
+      - uses: actions/setup-node@v6
+        if: matrix.target == 'Web'
+        with:
+          node-version: "24"
       - name: Exercise the compiled web app in Chrome
         if: matrix.target == 'Web'
+        shell: bash
         run: |
           for check in tool/check_web_*.mjs; do
-            node "$check"
+            echo "Running $check"
+            if ! node "$check" 2>&1 | tee "$RUNNER_TEMP/chrome-check.log"; then
+              detail=$(awk '/^[[:alpha:]]*Error[: ]/ {print substr($0,1,180); exit}' "$RUNNER_TEMP/chrome-check.log")
+              echo "::error file=$check::${detail:-Chrome check failed in $check}"
+              exit 1
+            fi
           done

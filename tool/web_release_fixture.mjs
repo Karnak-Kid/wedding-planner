@@ -53,7 +53,11 @@ function launchChrome(exe, profile) {
   const child = spawn(exe, ['--headless=new', '--remote-debugging-pipe', '--no-first-run',
     '--no-default-browser-check', '--disable-background-networking', '--disable-component-update',
     '--enable-unsafe-swiftshader', '--user-data-dir=' + profile, 'about:blank'],
-  { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+  { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+  let diagnostics = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => {
+    diagnostics = (diagnostics + chunk).slice(-2048);
+  });
   const [outgoing, incoming] = child.stdio.slice(3);
   const pending = new Map();
   const errors = [];
@@ -81,13 +85,16 @@ function launchChrome(exe, profile) {
   incoming.on('error', stop);
   child.on('error', stop);
   const closed = new Promise(resolve => child.once('close', code => {
-    stop(new Error('Chrome exited with code ' + code)); resolve();
+    stop(new Error('Chrome exited with code ' + code + '\n' + diagnostics)); resolve();
   }));
   function send(method, params = {}, sessionId) {
     if (stopped) return Promise.reject(stopped);
     return new Promise((resolve, reject) => {
       const id = ++nextId;
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error('Chrome timed out on ' + method)); }, 5000);
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error('Chrome timed out on ' + method + '\n' + diagnostics));
+      }, 15000);
       pending.set(id, event => {
         clearTimeout(timer); pending.delete(id);
         if (event.error) reject(new Error(method + ': ' + event.error.message));
@@ -122,8 +129,13 @@ async function openSamplePlan(chrome, url) {
   const nodes = async () => (await cmd('Accessibility.getFullAXTree')).nodes.filter(n => !n.ignored);
   const nameOf = n => [n.name?.value, n.description?.value].filter(Boolean).join(' ').trim();
   async function enableSemantics() {
-    await until('Flutter canvas', () => evaluate('!!document.querySelector("flutter-view")'));
+    // A view can exist before Flutter attaches its accessibility opt-in.
+    // Wait for the actual control or an already active semantics tree.
+    await until('Flutter accessibility controls', () => evaluate(`
+      !!document.querySelector('flt-semantics-placeholder, flt-semantics')
+    `), 30000);
     await evaluate('document.querySelector("flt-semantics-placeholder")?.click()');
+    await until('Flutter accessibility tree', () => evaluate('!!document.querySelector("flt-semantics")'));
   }
   async function box(role, label) {
     return until(label.toString(), async () => {
@@ -158,8 +170,9 @@ async function openSamplePlan(chrome, url) {
   }
   await cmd('Runtime.enable'); await cmd('Page.enable'); await cmd('Accessibility.enable');
   await cmd('Emulation.setDeviceMetricsOverride', { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false });
-  await cmd('Page.navigate', { url });
-  const before = await until('starter plan', plan, url.startsWith('https://') ? 45000 : 10000);
+  const navigation = await cmd('Page.navigate', { url });
+  if (navigation.errorText) throw new Error('Chrome navigation failed: ' + navigation.errorText);
+  const before = await until('starter plan', plan, url.startsWith('https://') ? 45000 : 30000);
   assert.deepEqual(before.options.map(o => o.name), ['The Glasshouse', 'Willow Estate', 'Seaside Pavilion']);
   assert(before.options.every(o => o.items.every(item => item.isExample)), 'Expected sample prices only');
   await enableSemantics();

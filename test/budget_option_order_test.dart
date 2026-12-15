@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui' show GestureSettings, SemanticsAction;
 
 import 'package:everafter/design.dart';
 import 'package:everafter/features/budget_page.dart';
@@ -127,7 +127,7 @@ void main() {
     await tester.tap(_card('glass'));
     await tester.pumpAndSettle();
     expect(store.selectedOptionId, 'glass');
-  });
+  }, variant: TargetPlatformVariant.all());
 
   testWidgets('Alt and arrow keys repeatedly move the same focused card', (
     tester,
@@ -148,7 +148,7 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     expect(_ids(store), ['seaside', 'glass', 'willow']);
     expect(store.selectedOptionId, 'glass');
-  });
+  }, variant: TargetPlatformVariant.desktop());
 
   testWidgets('the grip offers screen reader actions for valid positions', (
     tester,
@@ -222,11 +222,17 @@ void main() {
   testWidgets('holding the grip at the phone edge scrolls to the final card', (
     tester,
   ) async {
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    if (android) {
+      tester.view.gestureSettings = const GestureSettings(physicalTouchSlop: 8);
+    }
     final store = PlannerStore.sample();
     await _open(tester, store, const Size(390, 844));
     final start = tester.getCenter(_grip('glass'));
     final drag = await tester.startGesture(start);
-    await drag.moveBy(const Offset(24, 0));
+    // A gradual swipe can cross Android's scroll threshold before Flutter's
+    // default drag threshold. The grip should still own the gesture.
+    await drag.moveBy(Offset(android ? 10 : 24, 0));
     await tester.pump();
     await drag.moveTo(Offset(384, start.dy));
     for (var i = 0; i < 45; i++) {

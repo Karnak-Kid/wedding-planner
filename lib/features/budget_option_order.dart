@@ -192,6 +192,9 @@ class _OptionCardsState extends State<_OptionCards> {
 
   Widget _grip(BudgetOption option, int i, {required bool showLabel}) {
     final count = widget.options.length;
+    // Match the surrounding scroll view's touch threshold so a slow drag
+    // starting on the grip wins the gesture on Android too.
+    final gestureSettings = MediaQuery.maybeGestureSettingsOf(context);
     return Semantics(
       container: true,
       identifier: 'budget-reorder-option-$i',
@@ -216,11 +219,11 @@ class _OptionCardsState extends State<_OptionCards> {
               ImmediateMultiDragGestureRecognizer:
                   GestureRecognizerFactoryWithHandlers<
                     ImmediateMultiDragGestureRecognizer
-                  >(
-                    ImmediateMultiDragGestureRecognizer.new,
-                    (recognizer) =>
-                        recognizer.onStart = (p) => _start(option, p),
-                  ),
+                  >(ImmediateMultiDragGestureRecognizer.new, (recognizer) {
+                    recognizer
+                      ..gestureSettings = gestureSettings
+                      ..onStart = (p) => _start(option, p);
+                  }),
             },
             child: ExcludeSemantics(
               child: ConstrainedBox(

@@ -128,6 +128,95 @@ void main() {
     expect(find.text('Move down'), findsNothing);
   }, variant: platforms);
 
+  Future<void> itemMenu(WidgetTester tester, String action) async {
+    await tester.tap(find.byTooltip('Manage Dinner'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(action));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'duplicate keeps the original quote independent in a single venue',
+    (tester) async {
+      final store = await _open(tester, count: 1);
+      store.deleteOption('willow');
+      store.deleteOption('seaside');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Manage Dinner'));
+      await tester.pumpAndSettle();
+      expect(find.text('Copy to another option'), findsNothing);
+      await tester.tap(find.text('Duplicate item'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dinner'), findsNWidgets(2));
+      expect(find.text('Duplicated “Dinner”.'), findsOneWidget);
+      final picker = find.byTooltip('Choose quote for Dinner').last;
+      await tester.ensureVisible(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plated'));
+      await tester.pumpAndSettle();
+      final items = store.selectedOption!.items;
+      expect(items.first.selectedChoice!.name, 'Buffet');
+      expect(items.last.selectedChoice!.name, 'Plated');
+    },
+    variant: platforms,
+  );
+
+  testWidgets('copy previews the target cost and only View switches venues', (
+    tester,
+  ) async {
+    final store = await _open(tester);
+    final source = store.selectedOption!;
+    final target = store.options.last;
+    await itemMenu(tester, 'Copy to another option');
+    expect(find.byKey(const ValueKey(('copy-to', 'glass'))), findsNothing);
+    expect(find.text(r'80 guests · +$4,000'), findsOneWidget);
+    // Simulate shared changes to both venues while choosing a destination.
+    store.saveOption(target.copyWith(guests: 25));
+    store.saveOption(
+      source.copyWith(
+        items: [source.items.first.selectChoice('b'), ...source.items.skip(1)],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(r'25 guests · +$2,000'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey(('copy-to', 'seaside'))));
+    await tester.pumpAndSettle();
+    expect(store.selectedOptionId, 'glass');
+    expect(_order(store), ['0', '1', '2']);
+    expect(store.options.last.items.last.name, 'Dinner');
+    expect(store.options.last.items.last.selectedChoice!.name, 'Plated');
+    expect(find.text('Copied “Dinner” to Seaside Pavilion.'), findsOneWidget);
+    await tester.tap(find.text('View'));
+    await tester.pumpAndSettle();
+    expect(store.selectedOptionId, target.id);
+  }, variant: platforms);
+
+  testWidgets('cancelling or losing the source cannot add an item', (
+    tester,
+  ) async {
+    final store = await _open(tester);
+    final before = store.exportJson();
+    await itemMenu(tester, 'Copy to another option');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(store.exportJson(), before);
+
+    await itemMenu(tester, 'Copy to another option');
+    store.deleteOption('willow');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey(('copy-to', 'willow'))), findsNothing);
+    store.saveOption(store.selectedOption!.copyWith(items: []));
+    await tester.pumpAndSettle();
+    expect(find.text('This item is no longer available.'), findsOneWidget);
+    expect(find.byKey(const ValueKey(('copy-to', 'seaside'))), findsNothing);
+    final changed = store.exportJson();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(store.exportJson(), changed);
+  }, variant: platforms);
+
   testWidgets('Alt and arrow keys keep focus on the item being moved', (
     tester,
   ) async {

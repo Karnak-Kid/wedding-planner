@@ -16,6 +16,7 @@ import 'currency_picker.dart';
 
 part 'budget_option_order.dart';
 part 'budget_phone.dart';
+part 'copy_item_picker.dart';
 part 'cost_choice_button.dart';
 part 'cost_choices_dialog.dart';
 
@@ -1198,9 +1199,47 @@ class _BreakdownState extends State<_Breakdown> {
     super.dispose();
   }
 
+  Future<void> _copyItem(CostItem item, {bool chooseOption = false}) async {
+    final store = widget.store;
+    final sourceId = widget.option.id;
+    final destination = chooseOption
+        ? await _pickCopyDestination(context, store, sourceId, item.id)
+        : null;
+    if (!mounted ||
+        widget.store != store ||
+        (chooseOption && destination == null)) {
+      return;
+    }
+    final copy = store.copyItem(sourceId, item.id, toOptionId: destination?.id);
+    final message = copy == null
+        ? 'Couldn’t copy this item. The item or option is no longer available.'
+        : destination == null
+        ? 'Duplicated “${copy.name}”.'
+        : 'Copied “${copy.name}” to ${destination.name}.';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          persist: false,
+          action: destination == null || copy == null
+              ? null
+              : SnackBarAction(
+                  label: 'View',
+                  onPressed: () {
+                    if (mounted && widget.store == store) {
+                      store.selectOption(destination.id);
+                    }
+                  },
+                ),
+        ),
+      );
+  }
+
   Widget _rows() {
     final option = widget.option;
     final items = option.items;
+    final canCopyTo = widget.store.options.length > 1;
     void move(int from, int to, {bool keyboard = false}) {
       final id = items[from].id;
       final moved = widget.store.reorderItem(
@@ -1274,6 +1313,10 @@ class _BreakdownState extends State<_Breakdown> {
                 onEdit: () => widget.onEdit(item),
                 onManageQuotes: () => widget.onManageQuotes(item),
                 onChooseQuote: (id) => widget.onChooseQuote(item, id),
+                onDuplicate: () => _copyItem(item),
+                onCopyTo: canCopyTo
+                    ? () => _copyItem(item, chooseOption: true)
+                    : null,
                 onDelete: () => widget.onDelete(item),
               ),
             ],
@@ -1486,6 +1529,8 @@ class _CostRow extends StatelessWidget {
     required this.onEdit,
     required this.onManageQuotes,
     required this.onChooseQuote,
+    required this.onDuplicate,
+    required this.onCopyTo,
     required this.onDelete,
   });
   final CostItem item;
@@ -1499,6 +1544,8 @@ class _CostRow extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onManageQuotes;
   final ValueChanged<String> onChooseQuote;
+  final VoidCallback onDuplicate;
+  final VoidCallback? onCopyTo;
   final VoidCallback onDelete;
   @override
   Widget build(BuildContext context) {
@@ -1551,6 +1598,8 @@ class _CostRow extends StatelessWidget {
       onSelected: (action) {
         if (action == 'edit') onEdit();
         if (action == 'quotes') onManageQuotes();
+        if (action == 'duplicate') onDuplicate();
+        if (action == 'copyTo') onCopyTo?.call();
         if (action == 'up') onMoveUp?.call();
         if (action == 'down') onMoveDown?.call();
         if (action == 'delete') onDelete();
@@ -1558,6 +1607,9 @@ class _CostRow extends StatelessWidget {
       actions: [
         const _BudgetAction('edit', 'Edit item'),
         const _BudgetAction('quotes', 'Manage quotes'),
+        const _BudgetAction('duplicate', 'Duplicate item'),
+        if (onCopyTo != null)
+          const _BudgetAction('copyTo', 'Copy to another option'),
         if (onMoveUp != null) const _BudgetAction('up', 'Move up'),
         if (onMoveDown != null) const _BudgetAction('down', 'Move down'),
         const _BudgetAction('delete', 'Delete item', destructive: true),

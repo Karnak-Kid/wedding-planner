@@ -1,7 +1,7 @@
 name: everafter
 description: A local-first wedding budget, guest list, calendar, and notebook.
 publish_to: none
-version: 1.9.6+24
+version: 1.9.8+26
 environment:
   sdk: ^3.14.3
 dependencies:

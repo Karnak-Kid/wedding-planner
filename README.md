@@ -29,6 +29,12 @@ Tap the star beside a name to include that guest and their companions in **Likel
 
 To change the order, drag the dotted grip on the left of a guest up or down within that side’s list. You can start moving immediately with a mouse or your finger. Click or tap the name to edit the guest, or swipe over the name to scroll on a touchscreen. You can also focus a guest with the keyboard and use **Alt + Up** or **Alt + Down**. Existing lists keep their alphabetical order until you rearrange them. Once a side has a custom order, new guests on that side appear at the end.
 
+### Copy a line item
+
+In **Budget → Cost breakdown**, open the **⋯** menu beside an item. **Duplicate item** puts a copy directly below it. If the event has more than one venue option, **Copy to another option** shows how much the item would add to each one. Choose a destination to append the item there. Tap **View** to switch to that option or keep working where you are.
+
+The copy keeps all quotes and the selected price. Per-guest prices use the destination's guest count. Editing either item leaves the other unchanged.
+
 ### Rearrange the budget
 
 Drag a wedding option by the dotted grip at the bottom left of its card. Use **Edit** at the bottom right to change the name, description or guest count. The adjacent menu lets you duplicate, move or delete the option.

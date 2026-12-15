@@ -278,6 +278,36 @@ void main() {
     _conflict(base, local, remote);
   });
 
+  test('line item copies survive concurrent quote and guest count edits', () {
+    final hall = _venue('hall');
+    final garden = _venue('garden');
+    final plan = PlannerStore()
+      ..saveOption(hall.copyWith(items: [hall.items.single.selectChoice('q2')]))
+      ..saveOption(garden);
+    local = _copy(plan)..selectDisplayCurrency('EUR');
+    final duplicate = local.copyItem('hall', 'fee')!;
+    final copied = local.copyItem('hall', 'fee', toOptionId: 'garden')!;
+    remote = _copy(plan)
+      ..selectOption('garden')
+      ..saveOption(hall)
+      ..saveOption(garden.copyWith(guests: 24));
+
+    final merged = _merge(plan, local, remote);
+    expect(merged.selectedOptionId, 'hall');
+    expect(merged.displayCurrencyCode, 'EUR');
+    final source = merged.options.first.items;
+    expect(source.map((item) => item.id), ['fee', duplicate.id]);
+    expect(source.first.selectedChoiceId, 'q1');
+    expect(source.last.toJson(), duplicate.toJson());
+    final target = merged.options.last;
+    expect(target.guests, 24);
+    expect(target.items.map((item) => item.id), ['fee', copied.id]);
+    expect(target.items.last.toJson(), copied.toJson());
+    expect(target.total, 200 + 24 * 50);
+    // Retrying after a lost acknowledgement must not create extra copies.
+    expect(_merge(plan, local, merged).exportJson(), merged.exportJson());
+  });
+
   test('quote price changes combine with selecting a different quote', () {
     final venue = _venue('room');
     final item = venue.items.single;

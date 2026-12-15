@@ -746,6 +746,25 @@ class PlannerStore extends ChangeNotifier {
     return true;
   }
 
+  /// Duplicate next to the original or append to another option. Resolve
+  /// both IDs again in case a shared event changed while the menu was open.
+  CostItem? copyItem(String optionId, String itemId, {String? toOptionId}) {
+    final source = _options.where((v) => v.id == optionId).firstOrNull;
+    if (source == null) return null;
+    final index = source.items.indexWhere((item) => item.id == itemId);
+    if (index < 0) return null;
+    final target = toOptionId == null || toOptionId == optionId
+        ? source
+        : _options.where((v) => v.id == toOptionId).firstOrNull;
+    if (target == null) return null;
+
+    final copy = source.items[index].duplicate();
+    final items = target.items.toList();
+    items.insert(target.id == optionId ? index + 1 : items.length, copy);
+    saveOption(target.copyWith(items: items));
+    return copy;
+  }
+
   void _upsert<T extends Identified>(List<T> list, T value) {
     final i = list.indexWhere((v) => v.id == value.id);
     if (i < 0) {
