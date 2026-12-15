@@ -60,8 +60,7 @@ await checkRelease(async ({ cmd, evaluate, nodes, nameOf, before, plan, enableSe
   const [hire, dinner, flowers, ...rest] = glass.items;
   // Drag an unselected option ahead of the selected one, then edit the order
   // of the still-selected option's costs using touch instead of a mouse.
-  const target = await grip(glass);
-  await drag(await grip(seaside), { x: target.x, y: target.y + 60 });
+  await drag(await grip(seaside), await grip(glass));
   await until('Seaside Pavilion moved to the first position', async () => (await plan()).options[0].id === seaside.id);
   assert.deepEqual(await plan(), { ...before, options: [seaside, glass, willow] });
   const row = await grip(flowers);

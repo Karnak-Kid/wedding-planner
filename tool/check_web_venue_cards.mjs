@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRelease, until } from './web_release_fixture.mjs';
 
-async function checkVenues({before, chrome, profile, cmd, plan, nodes, nameOf,
+async function checkVenues({before, chrome, profile, cmd, plan, nodes, nameOf, box,
   evaluate, click, clickControl, enableSemantics}) {
   const venues = before.options.map(({name}) => name);
   const [glass, willow] = venues;
@@ -135,6 +135,11 @@ async function checkVenues({before, chrome, profile, cmd, plan, nodes, nameOf,
 
   await layout(glass);
   await capture('budget-desktop.png');
+  await button(/^Edit Willow Estate$/);
+  await box('button', /^Save changes$/);
+  await button(/^Cancel$/);
+  await box('button', /^Manage Willow Estate$/);
+  assert.deepEqual(await plan(), before, 'Opening and cancelling Edit should keep the current selection');
   await select(willow);
   await layout(willow);
   const original = await pick(glass, peach);

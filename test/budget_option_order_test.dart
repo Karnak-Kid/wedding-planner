@@ -1,11 +1,14 @@
+import 'dart:convert';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:everafter/design.dart';
 import 'package:everafter/features/budget_page.dart';
 import 'package:everafter/planner.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 Future<void> _open(WidgetTester tester, PlannerStore store, Size size) async {
@@ -35,6 +38,71 @@ void main() {
     TargetPlatform.android,
     TargetPlatform.iOS,
   });
+
+  testWidgets(
+    'option toolbar stays below the photo and cancelling edits keeps the plan',
+    (tester) async {
+      final desktop = defaultTargetPlatform == TargetPlatform.macOS;
+      if (!desktop) {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+      final store = PlannerStore.sample()..selectOption('willow');
+      final photo = base64Encode(img.encodeJpg(img.Image(width: 8, height: 8)));
+      await store.setVenuePhoto('glass', photo);
+      final before = store.exportJson();
+      await _open(
+        tester,
+        store,
+        desktop ? const Size(1200, 900) : const Size(320, 700),
+      );
+      await tester.ensureVisible(_card('glass'));
+      await tester.pumpAndSettle();
+
+      Rect bounds(Finder target) {
+        expect(target.hitTestable(), findsOneWidget);
+        return tester.getRect(target);
+      }
+
+      final camera = bounds(
+        find.bySemanticsLabel('Change photo for The Glasshouse'),
+      );
+      final grip = bounds(find.bySemanticsLabel('Reorder The Glasshouse'));
+      final editButton = find.bySemanticsLabel('Edit The Glasshouse');
+      final edit = bounds(editButton);
+      final menu = bounds(find.byTooltip('Manage The Glasshouse'));
+      final name = tester.getRect(find.text('The Glasshouse'));
+      expect(camera.bottom, lessThanOrEqualTo(name.top));
+      for (final button in [grip, edit, menu]) {
+        expect(button.top, greaterThanOrEqualTo(name.bottom));
+      }
+      expect(grip.right, lessThanOrEqualTo(edit.left));
+      expect(edit.right, lessThanOrEqualTo(menu.left));
+
+      await tester.tap(editButton);
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField).first;
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'The Glasshouse',
+      );
+      expect(store.selectedOptionId, 'willow');
+      await tester.enterText(field, 'Unsaved name');
+      await tester.tap(
+        defaultTargetPlatform == TargetPlatform.android
+            ? find.byTooltip('Cancel')
+            : find.text('Cancel'),
+      );
+      await tester.pumpAndSettle();
+      expect(editButton.hitTestable(), findsOneWidget);
+      expect(store.exportJson(), before);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
 
   testWidgets('drag across wrapped rows without switching the active costs', (
     tester,

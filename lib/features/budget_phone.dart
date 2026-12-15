@@ -374,10 +374,12 @@ class _BudgetAction {
   const _BudgetAction(
     this.value,
     this.label, {
+    this.icon,
     this.enabled = true,
     this.destructive = false,
   });
   final String value, label;
+  final IconData? icon;
   final bool enabled, destructive;
 }
 
@@ -435,11 +437,28 @@ class _BudgetMenu extends StatelessWidget {
       ),
       itemBuilder: (_) => [
         for (final action in actions) ...[
-          if (action.value == 'delete') const PopupMenuDivider(),
+          if (action.value == 'delete' || action.value == 'photo')
+            const PopupMenuDivider(),
           PopupMenuItem(
             value: action.value,
             enabled: action.enabled,
-            child: Text(action.label),
+            child: action.icon == null
+                ? Text(action.label)
+                : Row(
+                    children: [
+                      Icon(
+                        action.icon,
+                        size: 18,
+                        color: !action.enabled
+                            ? Theme.of(context).disabledColor
+                            : action.destructive
+                            ? Theme.of(context).colorScheme.error
+                            : InkColors.plum,
+                      ),
+                      const SizedBox(width: 12),
+                      Flexible(child: Text(action.label)),
+                    ],
+                  ),
           ),
         ],
       ],

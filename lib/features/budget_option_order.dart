@@ -190,7 +190,7 @@ class _OptionCardsState extends State<_OptionCards> {
     );
   }
 
-  Widget _grip(BudgetOption option, int i) {
+  Widget _grip(BudgetOption option, int i, {required bool showLabel}) {
     final count = widget.options.length;
     return Semantics(
       container: true,
@@ -222,19 +222,33 @@ class _OptionCardsState extends State<_OptionCards> {
                         recognizer.onStart = (p) => _start(option, p),
                   ),
             },
-            child: Center(
-              child: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: InkColors.surface,
-                  border: Border.all(color: InkColors.line),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.drag_indicator_rounded,
-                  color: InkColors.plum,
-                  size: 20,
+            child: ExcludeSemantics(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 11),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.drag_indicator_rounded,
+                        color: InkColors.muted,
+                        size: 20,
+                      ),
+                      if (showLabel) ...[
+                        const SizedBox(width: 4),
+                        const Text(
+                          'Drag',
+                          style: TextStyle(
+                            color: InkColors.muted,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -244,7 +258,7 @@ class _OptionCardsState extends State<_OptionCards> {
     );
   }
 
-  Widget _card(int i, bool phone) {
+  Widget _card(int i, bool phone, bool showLabels) {
     final option = widget.options[i];
     final id = option.id;
     final earlier = i > 0;
@@ -276,6 +290,10 @@ class _OptionCardsState extends State<_OptionCards> {
               opacity: _dragging == id ? .48 : 1,
               child: _OptionCard(
                 option: option,
+                grip: earlier || later
+                    ? _grip(option, i, showLabel: showLabels)
+                    : null,
+                showActionLabels: showLabels,
                 canMoveEarlier: earlier,
                 canMoveLater: later,
                 compact: widget.columns == 1,
@@ -292,14 +310,6 @@ class _OptionCardsState extends State<_OptionCards> {
                 },
               ),
             ),
-            if (earlier || later)
-              Positioned(
-                right: 51,
-                top: 2,
-                width: 48,
-                height: 48,
-                child: _grip(option, i),
-              ),
             if (_target == id)
               Positioned.fill(
                 child: Align(
@@ -325,16 +335,40 @@ class _OptionCardsState extends State<_OptionCards> {
   @override
   Widget build(BuildContext context) {
     final phone = usePhoneLayout(context);
+    // Reserve one full tap target per icon and a divider. Decide once for
+    // the whole strip so the buttons stay consistent for every option.
+    final scaler = MediaQuery.textScalerOf(context);
+    final labelWidth = TextPainter.computeWidth(
+      textDirection: Directionality.of(context),
+      textScaler: scaler,
+      text: TextSpan(
+        text: 'Drag Edit',
+        style: DefaultTextStyle.of(context).style
+            .copyWith(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+    );
+    final showLabels = widget.cardWidth >= 3 * 48 + 1 + labelWidth;
     final cards = [
-      for (var i = 0; i < widget.options.length; i++) _card(i, phone),
+      for (var i = 0; i < widget.options.length; i++)
+        _card(i, phone, showLabels),
     ];
-    return phone
-        ? Row(
-            spacing: _optionGap,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: cards,
-          )
-        : Wrap(spacing: _optionGap, runSpacing: _optionGap, children: cards);
+    // Keep the action bars aligned even when a neighbor has a longer name,
+    // description or currency amount. Each desktop row sizes independently.
+    Widget row(List<Widget> children) => IntrinsicHeight(
+      child: Row(
+        spacing: _optionGap,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+    if (phone) return row(cards);
+    return Column(
+      spacing: _optionGap,
+      children: [
+        for (var i = 0; i < cards.length; i += widget.columns)
+          row(cards.skip(i).take(widget.columns).toList()),
+      ],
+    );
   }
 }
 

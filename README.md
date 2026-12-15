@@ -31,7 +31,9 @@ To change the order, drag the dotted grip on the left of a guest up or down with
 
 ### Rearrange the budget
 
-Drag the dotted grip on a wedding option to its new position. Under **Cost breakdown**, drag a line item up or down within its option. On a phone, hold the grip near the edge to scroll. You can also open the card or row menu and choose **Move earlier** or **Move later** for options, or **Move up** or **Move down** for items.
+Drag a wedding option by the dotted grip at the bottom left of its card. Use **Edit** at the bottom right to change the name, description or guest count. The adjacent menu lets you duplicate, move or delete the option.
+
+Under **Cost breakdown**, drag a line item up or down within its option. On a phone, hold the grip near the edge to scroll. You can also open the card or row menu and choose **Move earlier** or **Move later** for options, or **Move up** or **Move down** for items.
 
 With keyboard focus on a card or row, hold **Alt** (**Option** on Mac) and use **Left** or **Right** for options, or **Up** or **Down** for items. Each item keeps its quotes and prices. The new order syncs with other editors. Each person keeps their own selected option.
 

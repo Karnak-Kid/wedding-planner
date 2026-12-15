@@ -732,6 +732,8 @@ class _Summary extends StatelessWidget {
 class _OptionCard extends StatelessWidget {
   const _OptionCard({
     required this.option,
+    required this.grip,
+    required this.showActionLabels,
     required this.canMoveEarlier,
     required this.canMoveLater,
     required this.active,
@@ -742,6 +744,8 @@ class _OptionCard extends StatelessWidget {
     required this.onMenu,
   });
   final BudgetOption option;
+  final Widget? grip;
+  final bool showActionLabels;
   final bool canMoveEarlier;
   final bool canMoveLater;
   final bool active;
@@ -773,29 +777,6 @@ class _OptionCard extends StatelessWidget {
       venue: option.name,
       busy: changingPhoto,
       onPressed: () => onMenu('photo'),
-    );
-    final menu = _BudgetMenu(
-      name: option.name,
-      onSelected: onMenu,
-      actions: [
-        const _BudgetAction('edit', 'Edit option'),
-        _BudgetAction(
-          'photo',
-          hasPhoto ? 'Change photo' : 'Add photo',
-          enabled: !changingPhoto,
-        ),
-        if (hasPhoto)
-          _BudgetAction(
-            'removePhoto',
-            'Remove photo',
-            enabled: !changingPhoto,
-            destructive: true,
-          ),
-        if (canMoveEarlier) const _BudgetAction('earlier', 'Move earlier'),
-        if (canMoveLater) const _BudgetAction('later', 'Move later'),
-        const _BudgetAction('copy', 'Duplicate option'),
-        const _BudgetAction('delete', 'Delete option', destructive: true),
-      ],
     );
     final selected = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -843,7 +824,8 @@ class _OptionCard extends StatelessWidget {
             style: const TextStyle(color: InkColors.muted, fontSize: 12),
           ),
         ],
-        SizedBox(height: phone ? 3 : 10),
+        const Spacer(),
+        SizedBox(height: phone ? 4 : 9),
         Wrap(
           spacing: 10,
           runSpacing: 3,
@@ -857,9 +839,25 @@ class _OptionCard extends StatelessWidget {
                 fontSize: phone ? 15 : 17,
               ),
             ),
-            Text(
-              _guestCount(option.guests),
-              style: const TextStyle(color: InkColors.muted, fontSize: 12),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.people_outline_rounded,
+                  size: 16,
+                  color: InkColors.muted,
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    _guestCount(option.guests),
+                    style: const TextStyle(
+                      color: InkColors.muted,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
             ),
             if (!phone && option.items.any((item) => item.isExample))
               const Text(
@@ -870,75 +868,169 @@ class _OptionCard extends StatelessWidget {
         ),
       ],
     );
-    return Semantics(
-      selected: active,
-      button: phone ? true : null,
-      child: Material(
-        color: InkColors.surface,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: active ? InkColors.plum : InkColors.line,
-            width: active ? 1.7 : 1,
-          ),
+    return Material(
+      color: InkColors.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: active ? InkColors.plum : InkColors.line,
+          width: active ? 1.8 : 1,
         ),
-        child: InkWell(
-          onTap: onSelect,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: phone
-                    ? 64
-                    : compact
-                    ? 68
-                    : 86,
-                child: Stack(
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Semantics(
+              selected: active,
+              button: phone ? true : null,
+              child: InkWell(
+                onTap: onSelect,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Positioned.fill(child: thumbnail),
-                    if (active)
-                      Positioned(
-                        left: 10,
-                        top: 9,
-                        right: canMoveEarlier || canMoveLater ? 102 : 58,
-                        child: Align(
-                          alignment: Alignment.topLeft,
-                          child: selected,
-                        ),
-                      ),
-                    Positioned(right: 3, top: 2, child: photoControl),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: phone
-                    ? const EdgeInsets.fromLTRB(12, 8, 2, 8)
-                    : const EdgeInsets.fromLTRB(15, 12, 7, 13),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: info),
                     SizedBox(
-                      width: phone
-                          ? 48
-                          : compact
-                          ? 44
-                          : 31,
                       height: phone
-                          ? 48
+                          ? 72
                           : compact
-                          ? 44
-                          : 30,
-                      child: menu,
+                          ? 76
+                          : 88,
+                      child: Stack(
+                        children: [
+                          Positioned.fill(child: ClipRect(child: thumbnail)),
+                          if (active)
+                            Positioned(
+                              left: 11,
+                              top: 12,
+                              right: 58,
+                              child: Align(
+                                alignment: Alignment.topLeft,
+                                child: selected,
+                              ),
+                            ),
+                          Positioned(right: 3, top: 2, child: photoControl),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: phone
+                            ? const EdgeInsets.fromLTRB(13, 9, 13, 10)
+                            : const EdgeInsets.fromLTRB(16, 11, 16, 12),
+                        child: info,
+                      ),
                     ),
                   ],
                 ),
               ),
-            ],
+            ),
+          ),
+          const Divider(height: 1, color: InkColors.line),
+          _toolbar(hasPhoto),
+        ],
+      ),
+    );
+  }
+
+  // Keep gestures on the controls independent of selecting the card.
+  Widget _toolbar(bool hasPhoto) {
+    final menu = _BudgetMenu(
+      name: option.name,
+      onSelected: onMenu,
+      actions: [
+        const _BudgetAction('edit', 'Edit option', icon: Icons.edit_outlined),
+        const _BudgetAction(
+          'copy',
+          'Duplicate option',
+          icon: Icons.copy_rounded,
+        ),
+        if (canMoveEarlier)
+          const _BudgetAction(
+            'earlier',
+            'Move earlier',
+            icon: Icons.arrow_back_rounded,
+          ),
+        if (canMoveLater)
+          const _BudgetAction(
+            'later',
+            'Move later',
+            icon: Icons.arrow_forward_rounded,
+          ),
+        _BudgetAction(
+          'photo',
+          hasPhoto ? 'Change photo' : 'Add photo',
+          icon: hasPhoto
+              ? Icons.photo_camera_outlined
+              : Icons.add_photo_alternate_outlined,
+          enabled: !changingPhoto,
+        ),
+        if (hasPhoto)
+          _BudgetAction(
+            'removePhoto',
+            'Remove photo',
+            icon: Icons.hide_image_outlined,
+            enabled: !changingPhoto,
+            destructive: true,
+          ),
+        const _BudgetAction(
+          'delete',
+          'Delete option',
+          icon: Icons.delete_outline_rounded,
+          destructive: true,
+        ),
+      ],
+    );
+    final editLabel = 'Edit ${option.name}';
+    void edit() => onMenu('edit');
+
+    return Row(
+      children: [
+        ?grip,
+        const Spacer(),
+        Tooltip(
+          message: editLabel,
+          excludeFromSemantics: true,
+          child: Semantics(
+            label: editLabel,
+            button: true,
+            onTap: edit,
+            excludeSemantics: true,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                foregroundColor: InkColors.plum,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              onPressed: edit,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.edit_outlined, size: 17),
+                  if (showActionLabels) ...[
+                    const SizedBox(width: 6),
+                    const Text(
+                      'Edit',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
-      ),
+        const SizedBox(
+          height: 18,
+          child: VerticalDivider(width: 1, color: InkColors.line),
+        ),
+        SizedBox.square(dimension: 48, child: menu),
+      ],
     );
   }
 }
